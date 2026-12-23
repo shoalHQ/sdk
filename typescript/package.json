@@ -1,0 +1,46 @@
+{
+  "name": "@useshoal/sdk",
+  "version": "0.2.0",
+  "description": "Give each of your AI agents its own computer: the TypeScript SDK for Shoal.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "ai",
+    "agents",
+    "sandbox",
+    "mcp",
+    "shoal"
+  ],
+  "homepage": "https://dev.useshoal.com/docs/sdk-typescript",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "@types/node": "^22.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shoalHQ/sdk.git",
+    "directory": "typescript"
+  },
+  "bugs": {
+    "url": "https://github.com/shoalHQ/sdk/issues"
+  }
+}

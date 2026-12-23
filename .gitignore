@@ -1,0 +1,12 @@
+node_modules/
+dist/
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+*.gem
+target/
+out/
+vendor/
+composer.lock
+.DS_Store

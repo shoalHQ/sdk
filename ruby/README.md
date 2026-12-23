@@ -1,0 +1,46 @@
+# Shoal for Ruby
+
+Give each of your AI agents its own computer.
+
+```shell
+gem install useshoal
+```
+
+```ruby
+require "shoal"
+
+shoal = Shoal::Client.new                    # reads SHOAL_API_KEY
+pc = shoal.computer("agent-0042", blueprint: "bookkeeper")
+pc.secrets.set("QUICKBOOKS_TOKEN", token)
+server = pc.mcp                              # { url:, headers: } for your MCP client
+```
+
+Let Shoal run the agent on the computer, with your model key:
+
+```ruby
+agent = pc.agent
+agent.configure(provider: "openai", model: "gpt-5", wake_on: ["mail"])
+agent.set_mcp_servers([{ name: "crm", url: "https://crm.example.com/mcp",
+                         headers: { "Authorization" => "Bearer {{secret:CRM_KEY}}" } }])
+agent.set_skills([{ name: "reply-style", content: "Sign replies as Acme Support.", always: true }])
+
+run = agent.run("File the receipts that arrived today")
+run.events { |step| puts "#{step["kind"]} #{step["text"]}" }   # optional: watch it work
+puts run.wait.answer
+
+puts agent.ask("How many receipts are filed?")                 # run and wait in one call
+```
+
+Check callbacks before trusting them:
+
+```ruby
+event = Shoal.verify_callback(request.raw_post, request.headers["Shoal-Signature"], ENV["SHOAL_CALLBACK_SECRET"])
+```
+
+Every failure is a `Shoal::Error` with `status`, `code` and `message`: `AuthenticationError`, `InvalidRequestError`,
+`NotFoundError`, `ConflictError`, `RefusedError`, `NotAvailableError`, `ConnectionError`, `SignatureError`, and from
+`run.wait`, `RunFailedError` and `RunTimeoutError`.
+
+Standard library only. Ruby 3.0 or later.
+
+Docs: https://dev.useshoal.com/docs

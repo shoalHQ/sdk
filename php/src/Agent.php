@@ -1,0 +1,244 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Shoal;
+
+/**
+ * The agent Shoal runs on a computer, with your organization's model key.
+ *
+ *     $pc->agent()->configure(['provider' => 'openai', 'model' => 'gpt-5', 'wake_on' => ['mail']]);
+ *     echo $pc->agent()->ask("Summarise today's mail");
+ *
+ * Settings use the API's field names: provider, model, instructions, effort, limits, wake_on, schedules,
+ * ask_before, approval_timeout_secs, helpers, skills.
+ */
+class Agent
+{
+    private readonly string $path;
+    public readonly string $runsPath;
+
+    public function __construct(public readonly Transport $t, string $computerPath)
+    {
+        $this->path = $computerPath . '/agent';
+        $this->runsPath = $computerPath . '/runs';
+    }
+
+    /** ['enabled', 'settings' (null while off), 'mcp_servers']. */
+    public function get(): array
+    {
+        return $this->t->request('GET', $this->path);
+    }
+
+    /** Replaces every setting and turns the agent on. provider and model are required. */
+    public function configure(array $settings): array
+    {
+        return $this->t->request('PUT', $this->path, $settings);
+    }
+
+    /** Changes only the settings given; the rest stay. Turns the agent on. */
+    public function update(array $settings): array
+    {
+        return $this->t->request('PATCH', $this->path, $settings, retry: true);
+    }
+
+    /** Turns the agent off. Its runs stay readable. */
+    public function turnOff(): void
+    {
+        $this->t->request('DELETE', $this->path);
+    }
+
+    /** Remote MCP servers the agent and its scripts can call, each with its last check. */
+    public function mcpServers(): array
+    {
+        return $this->t->request('GET', $this->path . '/mcp')['servers'] ?? [];
+    }
+
+    /** Replaces them: each ['name', 'url', 'headers', 'tools']. Header values may use {{secret:NAME}}. */
+    public function setMcpServers(array $servers): array
+    {
+        return $this->t->request('PUT', $this->path . '/mcp', ['servers' => $servers])['servers'] ?? [];
+    }
+
+    public function skills(): array
+    {
+        return $this->t->request('GET', $this->path . '/skills')['skills'] ?? [];
+    }
+
+    /** Replaces them: each ['name', 'description', 'content', 'enabled', 'always']. The agent must be on. */
+    public function setSkills(array $skills): array
+    {
+        return $this->t->request('PUT', $this->path . '/skills', ['skills' => $skills])['skills'] ?? [];
+    }
+
+    /** Starts a run and returns at once. Use Run::wait() for the answer. */
+    public function run(string $input, ?string $continueFrom = null): Run
+    {
+        $body = ['input' => $input] + ($continueFrom ? ['continue_from' => $continueFrom] : []);
+        return new Run($this, $this->t->request('POST', $this->runsPath, $body));
+    }
+
+    /** Starts a run, waits for it and returns the answer. Throws if it fails, times out or waits for an approval. */
+    public function ask(string $input, float $timeout = 600): string
+    {
+        $run = $this->run($input)->wait($timeout);
+        if ($run->state === 'approval') {
+            throw new ShoalException("Run {$run->id} is waiting for an approval", 0, 'approval');
+        }
+        return (string) $run->answer;
+    }
+
+    /** @return Run[] the latest runs, newest first */
+    public function runs(int $limit = 20): array
+    {
+        $rows = $this->t->request('GET', $this->runsPath, query: ['limit' => $limit])['runs'] ?? [];
+        return array_map(fn($r) => new Run($this, $r), $rows);
+    }
+
+    public function getRun(string $id): Run
+    {
+        return new Run($this, $this->t->request('GET', $this->runsPath . '/' . rawurlencode($id)));
+    }
+}
+
+/**
+ * One run of the computer's agent.
+ *
+ * @property-read string $id
+ * @property-read string $state     queued, running, approval, waiting (answered), failed or cancelled
+ * @property-read ?string $answer
+ * @property-read ?string $error
+ * @property-read array $approvals  steps waiting on a person: each ['id', 'tool', 'action', 'args', 'expires_at']
+ * @property-read array $helpers
+ * @property-read ?array $usage
+ * @property-read string $created_at
+ */
+class Run
+{
+    private const FINISHED = ['waiting', 'done', 'failed', 'cancelled'];
+    private array $data;
+
+    public function __construct(private readonly Agent $agent, mixed $data)
+    {
+        $this->data = is_array($data) ? $data : [];
+    }
+
+    public function __get(string $name): mixed
+    {
+        return $this->data[$name] ?? ($name === 'approvals' || $name === 'helpers' ? [] : null);
+    }
+
+    public function toArray(): array
+    {
+        return $this->data;
+    }
+
+    /** True once the run has stopped. "waiting" means it answered and can be continued. */
+    public function finished(): bool
+    {
+        return in_array($this->state, self::FINISHED, true);
+    }
+
+    private function path(): string
+    {
+        return $this->agent->runsPath . '/' . rawurlencode((string) $this->id);
+    }
+
+    private function load(mixed $data): static
+    {
+        $this->data = is_array($data) ? $data : $this->data;
+        return $this;
+    }
+
+    public function refresh(): static
+    {
+        return $this->load($this->agent->t->request('GET', $this->path()));
+    }
+
+    /**
+     * Waits until the run stops, or stops for an approval (state "approval"). Throws RunFailedError if it failed
+     * or was cancelled, RunTimeoutError after $timeout seconds.
+     */
+    public function wait(float $timeout = 600, float $poll = 2.0): static
+    {
+        $deadline = microtime(true) + $timeout;
+        while (!$this->finished() && $this->state !== 'approval') {
+            if (microtime(true) >= $deadline) {
+                throw new RunTimeoutError($this);
+            }
+            usleep((int) ($poll * 1_000_000));
+            $this->refresh();
+        }
+        if ($this->state === 'failed' || $this->state === 'cancelled') {
+            throw new RunFailedError($this);
+        }
+        return $this;
+    }
+
+    /** One page of steps after a cursor, waiting up to $wait seconds (at most 25) for new ones: ['events', 'next']. */
+    public function events(int $after = 0, int $wait = 0): array
+    {
+        return $this->agent->t->request('GET', $this->path() . '/events', query: ['after' => $after, 'wait' => $wait]);
+    }
+
+    /** @return \Generator<array> each step, oldest first, until the run stops */
+    public function follow(): \Generator
+    {
+        $after = 0;
+        while (true) {
+            $page = $this->events($after, 20);
+            $steps = $page['events'] ?? [];
+            foreach ($steps as $step) {
+                yield $step;
+            }
+            $after = $page['next'] ?? $after;
+            if (!$steps) {
+                $this->refresh();
+                if ($this->finished()) {
+                    return;
+                }
+            }
+        }
+    }
+
+    /** Sends the running agent a message; it reads it at its next step. */
+    public function message(string $text): static
+    {
+        return $this->load($this->agent->t->request('POST', $this->path() . '/messages', ['input' => $text]));
+    }
+
+    public function cancel(): static
+    {
+        return $this->load($this->agent->t->request('POST', $this->path() . '/cancel'));
+    }
+
+    /** Approves a waiting step: by id, or the only one waiting when $approval is null. */
+    public function approve(?string $approval = null, ?string $reason = null): static
+    {
+        return $this->decide('approve', $approval, $reason);
+    }
+
+    public function deny(?string $approval = null, ?string $reason = null): static
+    {
+        return $this->decide('deny', $approval, $reason);
+    }
+
+    private function decide(string $decision, ?string $approval, ?string $reason): static
+    {
+        if ($approval === null) {
+            $waiting = $this->approvals;
+            if (count($waiting) !== 1) {
+                throw new ShoalException("Run {$this->id} has " . count($waiting) . ' approvals waiting; pass the id of one.');
+            }
+            $approval = (string) $waiting[0]['id'];
+        }
+        $body = ['decision' => $decision] + ($reason !== null ? ['reason' => $reason] : []);
+        return $this->load($this->agent->t->request('POST', $this->path() . '/approvals/' . rawurlencode($approval), $body));
+    }
+
+    /** Starts a new run that carries on from this one's conversation. */
+    public function followUp(string $text): Run
+    {
+        return $this->agent->run($text, (string) $this->id);
+    }
+}

@@ -1,0 +1,185 @@
+package shoal
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+type call struct {
+	Method, Path, Query string
+	Body                map[string]any
+}
+
+// stub answers by "METHOD /path" with a status and a JSON body, and records each call.
+func stub(t *testing.T, routes map[string]func(body map[string]any, r *http.Request) (int, any)) (*Client, *[]call) {
+	t.Helper()
+	calls := &[]call{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if b, _ := io.ReadAll(r.Body); len(b) > 0 {
+			_ = json.Unmarshal(b, &body)
+		}
+		*calls = append(*calls, call{r.Method, strings.TrimPrefix(r.URL.Path, "/api/v1"), r.URL.RawQuery, body})
+		h, ok := routes[r.Method+" "+strings.TrimPrefix(r.URL.Path, "/api/v1")]
+		if !ok {
+			w.WriteHeader(404)
+			fmt.Fprint(w, `{"error":{"code":"not_found","message":"no route"}}`)
+			return
+		}
+		status, out := h(body, r)
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(WithAPIKey("sk_test"), WithBaseURL(srv.URL+"/api/v1"), WithMaxRetries(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, calls
+}
+
+func fixed(status int, out any) func(map[string]any, *http.Request) (int, any) {
+	return func(map[string]any, *http.Request) (int, any) { return status, out }
+}
+
+var pcJSON = map[string]any{"id": "cmp_1", "agent_id": "a1", "status": "idle", "size": "1gb"}
+
+func TestComputerAndSecrets(t *testing.T) {
+	c, calls := stub(t, map[string]func(map[string]any, *http.Request) (int, any){
+		"POST /computers":                 fixed(201, pcJSON),
+		"PUT /computers/a1/secrets/TOKEN": fixed(200, map[string]any{"name": "TOKEN", "kind": "value", "scope": "computer"}),
+		"GET /computers/missing":          fixed(404, map[string]any{"error": map[string]any{"code": "not_found", "message": "Computer for agent missing not found"}}),
+	})
+	ctx := context.Background()
+	pc, err := c.Computer(ctx, "a1", &ComputerOptions{Size: Size1GB, Blueprint: "books"})
+	if err != nil || pc.AgentID != "a1" {
+		t.Fatalf("computer: %v %+v", err, pc)
+	}
+	if (*calls)[0].Body["blueprint"] != "books" {
+		t.Fatalf("blueprint not sent: %+v", (*calls)[0].Body)
+	}
+	if _, err := pc.Secrets().Set(ctx, "TOKEN", "v", ""); err != nil {
+		t.Fatal(err)
+	}
+	if (*calls)[1].Body["kind"] != "value" {
+		t.Fatalf("kind: %+v", (*calls)[1].Body)
+	}
+	_, err = c.GetComputer(ctx, "missing")
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("want ErrNotFound, got %v", err)
+	}
+	if _, err := pc.MCP(); !errors.Is(err, ErrNotAvailable) {
+		t.Fatalf("want ErrNotAvailable, got %v", err)
+	}
+}
+
+func TestAgentRunWaitApprove(t *testing.T) {
+	states := []string{"running", "approval", "waiting"}
+	c, calls := stub(t, map[string]func(map[string]any, *http.Request) (int, any){
+		"POST /computers":         fixed(200, pcJSON),
+		"PUT /computers/a1/agent": fixed(200, map[string]any{"enabled": true, "settings": map[string]any{"provider": "openai", "model": "m"}}),
+		"PUT /computers/a1/agent/mcp": func(b map[string]any, _ *http.Request) (int, any) {
+			return 200, map[string]any{"servers": []any{map[string]any{"name": "crm", "url": "https://crm.test/mcp", "status": "Ready"}}}
+		},
+		"POST /computers/a1/runs": fixed(201, map[string]any{"id": "r1", "state": "queued"}),
+		"GET /computers/a1/runs/r1": func(map[string]any, *http.Request) (int, any) {
+			st := states[0]
+			if len(states) > 1 {
+				states = states[1:]
+			}
+			run := map[string]any{"id": "r1", "state": st}
+			if st == "approval" {
+				run["approvals"] = []any{map[string]any{"id": "ap1", "tool": "browser"}}
+			}
+			if st == "waiting" {
+				run["answer"] = "42"
+			}
+			return 200, run
+		},
+		"POST /computers/a1/runs/r1/approvals/ap1": fixed(200, map[string]any{"id": "r1", "state": "running"}),
+		"GET /computers/a1/runs/r1/events": func(_ map[string]any, r *http.Request) (int, any) {
+			if r.URL.Query().Get("after") == "0" {
+				return 200, map[string]any{"events": []any{map[string]any{"seq": 1, "kind": "assistant", "text": "hi"}}, "next": 1}
+			}
+			return 200, map[string]any{"events": []any{}, "next": 1}
+		},
+	})
+	ctx := context.Background()
+	pc, _ := c.Computer(ctx, "a1", nil)
+	ag := pc.Agent()
+	if _, err := ag.Configure(ctx, AgentSettings{Provider: "openai", Model: "m", WakeOn: []string{"mail"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := (*calls)[1].Body; got["provider"] != "openai" || got["wake_on"].([]any)[0] != "mail" {
+		t.Fatalf("configure body: %+v", got)
+	}
+	servers, err := ag.SetMCPServers(ctx, []RemoteMCPServer{{Name: "crm", URL: "https://crm.test/mcp", Headers: map[string]string{"Authorization": "Bearer {{secret:CRM}}"}}})
+	if err != nil || servers[0].Status != "Ready" {
+		t.Fatalf("mcp: %v %+v", err, servers)
+	}
+	run, err := ag.Run(ctx, "What is 6 x 7?", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Wait(ctx, time.Millisecond); err != nil || run.State != "approval" {
+		t.Fatalf("wait 1: %v %s", err, run.State)
+	}
+	if err := run.Approve(ctx, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Wait(ctx, time.Millisecond); err != nil || run.Text() != "42" {
+		t.Fatalf("wait 2: %v %q", err, run.Text())
+	}
+	var steps []RunEvent
+	if err := run.Follow(ctx, func(e RunEvent) error { steps = append(steps, e); return nil }); err != nil || steps[0]["text"] != "hi" {
+		t.Fatalf("follow: %v %+v", err, steps)
+	}
+}
+
+func TestRunFailureAndRefusal(t *testing.T) {
+	c, _ := stub(t, map[string]func(map[string]any, *http.Request) (int, any){
+		"POST /computers":           fixed(200, pcJSON),
+		"POST /computers/a1/runs":   fixed(422, map[string]any{"error": map[string]any{"code": "refused", "message": "agent is off"}}),
+		"GET /computers/a1/runs/r2": fixed(200, map[string]any{"id": "r2", "state": "failed", "error": "model key rejected"}),
+	})
+	ctx := context.Background()
+	pc, _ := c.Computer(ctx, "a1", nil)
+	if _, err := pc.Agent().Run(ctx, "hi", ""); !errors.Is(err, ErrRefused) {
+		t.Fatalf("want ErrRefused, got %v", err)
+	}
+	run, _ := pc.Agent().GetRun(ctx, "r2")
+	var failed *RunFailedError
+	if err := run.Wait(ctx, time.Millisecond); !errors.As(err, &failed) || !strings.Contains(err.Error(), "model key rejected") {
+		t.Fatalf("want RunFailedError, got %v", err)
+	}
+}
+
+func TestVerifyCallback(t *testing.T) {
+	body := []byte(`{"id":"evt_1","type":"mail.received","org":"acme","agent_id":"a1","created_at":"2026-12-14T00:00:00Z","data":{"x":1}}`)
+	sign := func(ts int64, secret string) string {
+		m := hmac.New(sha256.New, []byte(secret))
+		fmt.Fprintf(m, "%d.%s", ts, body)
+		return fmt.Sprintf("t=%d,v1=%s", ts, hex.EncodeToString(m.Sum(nil)))
+	}
+	now := time.Now().UnixMilli()
+	e, err := VerifyCallback(body, sign(now, "whsec_test"), "whsec_test", 0)
+	if err != nil || e.Type != "mail.received" {
+		t.Fatalf("good: %v %+v", err, e)
+	}
+	for _, sig := range []string{sign(now, "whsec_other"), sign(now-600_000, "whsec_test"), "", "nonsense"} {
+		if _, err := VerifyCallback(body, sig, "whsec_test", 0); !errors.Is(err, ErrSignature) {
+			t.Fatalf("want ErrSignature for %q, got %v", sig, err)
+		}
+	}
+}

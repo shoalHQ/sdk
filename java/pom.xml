@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.useshoal</groupId>
+  <artifactId>shoal</artifactId>
+  <version>0.2.0</version>
+  <name>Shoal</name>
+  <description>Give each of your AI agents its own computer.</description>
+  <url>https://github.com/shoalHQ/sdk</url>
+  <licenses>
+    <license><name>MIT</name><url>https://opensource.org/licenses/MIT</url></license>
+  </licenses>
+  <scm>
+    <url>https://github.com/shoalHQ/sdk</url>
+    <connection>scm:git:https://github.com/shoalHQ/sdk.git</connection>
+  </scm>
+  <properties>
+    <maven.compiler.release>17</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <!-- No dependencies: the JDK's HTTP client, JSON parser of our own, HMAC from javax.crypto. -->
+  <build>
+    <plugins>
+      <plugin>
+        <!-- The tests are a plain main method, so they run with only the JDK (./test.sh). -->
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.5.0</version>
+        <executions>
+          <execution>
+            <id>test</id>
+            <phase>test</phase>
+            <goals><goal>java</goal></goals>
+            <configuration>
+              <mainClass>com.useshoal.ShoalTest</mainClass>
+              <classpathScope>test</classpathScope>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>

@@ -1,0 +1,42 @@
+# Shoal for Python
+
+Give each of your AI agents its own computer.
+
+```shell
+pip install useshoal
+```
+
+```python
+from shoal import Shoal
+
+async with Shoal() as shoal:          # reads SHOAL_API_KEY
+    pc = await shoal.computer("agent-0042", blueprint="bookkeeper")
+    await pc.secrets.set("QUICKBOOKS_TOKEN", token)
+    print(pc.status, pc.size)
+```
+
+Let Shoal run the agent on the computer, with your model key:
+
+```python
+await pc.agent.configure(provider="openai", model="gpt-5", wake_on=["mail"])
+await pc.agent.mcp_servers.set([{"name": "crm", "url": "https://crm.example.com/mcp",
+                                 "headers": {"Authorization": "Bearer {{secret:CRM_KEY}}"}}])
+await pc.agent.skills.set([{"name": "reply-style", "content": "Sign every reply as Acme Support.", "always": True}])
+
+run = await pc.agent.run("File the receipts that arrived today")
+async for step in run.events():       # optional: watch it work
+    print(step["kind"], step.get("text", ""))
+print((await run.wait()).answer)
+
+print(await pc.agent.ask("How many receipts are filed?"))   # run and wait in one call
+```
+
+Check callbacks before trusting them:
+
+```python
+from shoal import verify_callback, SignatureError
+
+event = verify_callback(raw_body, request.headers["shoal-signature"], os.environ["SHOAL_CALLBACK_SECRET"])
+```
+
+Docs: https://dev.useshoal.com/docs/sdk-python

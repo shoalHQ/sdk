@@ -1,0 +1,104 @@
+package com.useshoal;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.StringJoiner;
+
+/** Sends requests, retrying the ones that are safe to repeat. */
+class Transport {
+    final String apiKey;
+    private final String base;
+    private final Duration timeout;
+    private final int maxRetries;
+    private final HttpClient http;
+
+    Transport(String apiKey, String base, Duration timeout, int maxRetries, HttpClient http) {
+        this.apiKey = apiKey;
+        this.base = base.replaceAll("/+$", "");
+        this.timeout = timeout;
+        this.maxRetries = maxRetries;
+        this.http = http != null ? http : HttpClient.newBuilder().connectTimeout(timeout).build();
+    }
+
+    Object request(String method, String path, Object body, Map<String, Object> query, Boolean retry) {
+        boolean safe = retry != null ? retry : Set.of("GET", "PUT", "DELETE").contains(method);
+        int attempts = safe ? maxRetries + 1 : 1;
+        String url = base + path + queryString(query);
+        String payload = body == null ? null : Json.stringify(body);
+        for (int attempt = 0; ; attempt++) {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(timeout)
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("User-Agent", "shoal-java/" + Shoal.VERSION);
+            if (payload != null) b.header("Content-Type", "application/json");
+            b.method(method, payload == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(payload));
+            HttpResponse<String> res;
+            try {
+                res = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+            } catch (IOException e) {
+                if (attempt + 1 < attempts) { pause(attempt); continue; }
+                throw new ShoalException.Connection("Couldn't reach Shoal: " + e.getMessage());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new ShoalException.Connection("Interrupted");
+            }
+            int status = res.statusCode();
+            if ((status == 429 || status == 500 || status == 502 || status == 504) && attempt + 1 < attempts) {
+                pause(attempt);
+                continue;
+            }
+            if (status == 204) return null;
+            Object parsed = null;
+            String text = res.body();
+            if (text != null && !text.isEmpty()) {
+                try {
+                    parsed = Json.parse(text);
+                } catch (IllegalArgumentException e) {
+                    parsed = text;
+                }
+            }
+            if (status >= 400) throw ShoalException.of(status, parsed);
+            return parsed;
+        }
+    }
+
+    private static String queryString(Map<String, Object> q) {
+        if (q == null || q.isEmpty()) return "";
+        StringJoiner j = new StringJoiner("&", "?", "");
+        j.setEmptyValue("");
+        for (Map.Entry<String, Object> e : q.entrySet()) {
+            if (e.getValue() == null || "".equals(e.getValue())) continue;
+            j.add(enc(e.getKey()) + "=" + enc(String.valueOf(e.getValue())));
+        }
+        return j.toString();
+    }
+
+    private static void pause(int attempt) {
+        long ms = (long) (Math.min(8000, 500L << attempt) * (0.5 + Math.random() / 2));
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    static String enc(String s) {
+        return URLEncoder.encode(s, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    /** A map without its null values, in order. */
+    static Map<String, Object> compact(Object... kv) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (int i = 0; i < kv.length; i += 2) if (kv[i + 1] != null) m.put((String) kv[i], kv[i + 1]);
+        return m;
+    }
+}

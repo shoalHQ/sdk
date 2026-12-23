@@ -1,0 +1,44 @@
+"""Shoal: give each of your agents its own computer."""
+
+from ._agent import Agent, AgentSettings, Approval, RemoteMCPServer, Run, RunFailedError, RunTimeoutError, Skill
+from ._callbacks import Event, verify_callback
+from ._client import VERSION as __version__
+from ._client import Computer, McpServer, Secret, Shoal
+from ._errors import (
+    APIConnectionError,
+    AuthenticationError,
+    ConflictError,
+    InvalidRequestError,
+    NotAvailableError,
+    NotFoundError,
+    RefusedError,
+    ShoalError,
+    SignatureError,
+)
+
+__all__ = [
+    "Shoal",
+    "Computer",
+    "Secret",
+    "McpServer",
+    "Agent",
+    "AgentSettings",
+    "Run",
+    "Approval",
+    "RemoteMCPServer",
+    "Skill",
+    "RunFailedError",
+    "RunTimeoutError",
+    "Event",
+    "verify_callback",
+    "ShoalError",
+    "AuthenticationError",
+    "InvalidRequestError",
+    "NotFoundError",
+    "ConflictError",
+    "RefusedError",
+    "NotAvailableError",
+    "APIConnectionError",
+    "SignatureError",
+    "__version__",
+]

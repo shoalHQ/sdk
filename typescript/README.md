@@ -1,0 +1,43 @@
+# Shoal for TypeScript
+
+Give each of your AI agents its own computer.
+
+```shell
+npm install @useshoal/sdk
+```
+
+```ts
+import { Shoal } from "@useshoal/sdk";
+
+const shoal = new Shoal(); // reads SHOAL_API_KEY
+const pc = await shoal.computer("agent-0042", { blueprint: "bookkeeper" });
+await pc.secrets.set("QUICKBOOKS_TOKEN", token);
+```
+
+Let Shoal run the agent on the computer, with your model key:
+
+```ts
+await pc.agent.configure({ provider: "openai", model: "gpt-5", wake_on: ["mail"] });
+await pc.agent.mcpServers.set([
+  { name: "crm", url: "https://crm.example.com/mcp", headers: { Authorization: "Bearer {{secret:CRM_KEY}}" } },
+]);
+await pc.agent.skills.set([{ name: "reply-style", content: "Sign every reply as Acme Support.", always: true }]);
+
+const run = await pc.agent.run("File the receipts that arrived today");
+for await (const step of run.events()) console.log(step.kind, step.text ?? ""); // optional: watch it work
+console.log((await run.wait()).answer);
+
+console.log(await pc.agent.ask("How many receipts are filed?")); // run and wait in one call
+```
+
+Check callbacks before trusting them:
+
+```ts
+import { verifyCallback } from "@useshoal/sdk";
+
+const event = await verifyCallback(await req.text(), req.headers.get("shoal-signature"), process.env.SHOAL_CALLBACK_SECRET!);
+```
+
+No dependencies. Works in Node 18+, Bun, Deno and Cloudflare Workers.
+
+Docs: https://dev.useshoal.com/docs/sdk-typescript

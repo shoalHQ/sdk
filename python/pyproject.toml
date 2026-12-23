@@ -1,0 +1,27 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "useshoal"
+version = "0.2.0"
+description = "Give each of your AI agents its own computer: the Python SDK for Shoal."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+authors = [{ name = "KloudLite Labs" }]
+dependencies = ["httpx>=0.25,<1"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23"]
+keywords = ["ai", "agents", "sandbox", "mcp", "shoal"]
+classifiers = ["Programming Language :: Python :: 3", "Typing :: Typed", "Framework :: AsyncIO"]
+
+[project.urls]
+Homepage = "https://useshoal.com"
+Documentation = "https://dev.useshoal.com/docs/sdk-python"
+Source = "https://github.com/shoalHQ/sdk/tree/main/python"
+Issues = "https://github.com/shoalHQ/sdk/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/shoal"]

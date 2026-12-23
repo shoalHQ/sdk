@@ -1,0 +1,78 @@
+# Shoal for Java
+
+Give each of your AI agents its own computer. Java 17 or later, no dependencies.
+
+```xml
+<dependency>
+  <groupId>com.useshoal</groupId>
+  <artifactId>shoal</artifactId>
+  <version>0.2.0</version>
+</dependency>
+```
+
+## Start
+
+```java
+import com.useshoal.*;
+import java.util.List;
+import java.util.Map;
+
+Shoal shoal = Shoal.builder().build();               // reads SHOAL_API_KEY
+
+// The same agent id always gets the same computer.
+Computer pc = shoal.computer("agent-0042", Map.of("blueprint", "bookkeeper"));
+
+// Hand your agent the computer's MCP server.
+Map<String, Object> mcp = pc.mcp();                  // { url, headers, transport }
+
+pc.secrets().set("STRIPE_KEY", System.getenv("STRIPE_KEY"));
+```
+
+## Shoal's agent
+
+Every computer can run an agent of its own, with your organization's model key.
+
+```java
+Agent agent = pc.agent();
+agent.configure(Map.of(
+    "provider", "openai",
+    "model", "gpt-5",
+    "instructions", "You keep the books for Acme.",
+    "wake_on", List.of("mail")));
+
+String answer = agent.ask("Summarise today's mail");
+
+Run run = agent.run("Pay the open invoices");
+run.waitFor();                                       // stops at "approval" too
+if ("approval".equals(run.state())) run.approve();
+run.follow(step -> System.out.println(step.get("kind") + ": " + step.get("text")));
+```
+
+MCP servers and skills:
+
+```java
+agent.setMcpServers(List.of(Map.of(
+    "name", "crm",
+    "url", "https://crm.example.com/mcp",
+    "headers", Map.of("Authorization", "Bearer {{secret:CRM_TOKEN}}"))));
+
+agent.setSkills(List.of(Map.of("name", "reply-style", "content", "Answer in two lines.", "always", true)));
+```
+
+## Callbacks
+
+```java
+Map<String, Object> event = Callbacks.verify(rawBody, request.getHeader("Shoal-Signature"), System.getenv("SHOAL_CALLBACK_SECRET"));
+```
+
+## Errors
+
+Every error is a `ShoalException`; catch the subclass you care about: `Authentication`, `InvalidRequest`, `NotFound`,
+`Conflict`, `Refused`, `NotAvailable`, `Connection`, `Signature`, `RunFailed`, `RunTimeout`. `status()`, `code()` and
+`body()` carry what the API returned.
+
+## Tests
+
+```sh
+./test.sh
+```

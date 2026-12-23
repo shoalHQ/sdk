@@ -1,0 +1,93 @@
+"""The agent API through the SDK, against a stand-in server (no network)."""
+
+import json
+
+import httpx
+import pytest
+
+from shoal import RefusedError, RunFailedError, Shoal
+
+
+def server(routes):
+    calls = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content) if req.content else None
+        calls.append((req.method, req.url.path, dict(req.url.params), body))
+        for (m, p), answer in routes.items():
+            if m == req.method and req.url.path == "/api/v1" + p:
+                status, out = answer(body, req) if callable(answer) else answer
+                return httpx.Response(status, json=out)
+        return httpx.Response(404, json={"error": {"code": "not_found", "message": "no route"}})
+
+    return handle, calls
+
+
+PC = {"id": "cmp_1", "agent_id": "a1", "status": "idle", "blueprint": "default", "size": "1gb", "labels": [], "internet": False,
+      "stop_when_idle": True, "storage_bytes": 0, "metadata": {}}
+
+
+async def make(routes):
+    handle, calls = server({("POST", "/computers"): (200, PC), **routes})
+    shoal = Shoal("sk_test", base_url="https://x.test/api/v1", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle)), max_retries=0)
+    return shoal, await shoal.computer("a1"), calls
+
+
+async def test_configure_and_skills_and_mcp():
+    out = {"enabled": True, "settings": {"provider": "openai", "model": "m"}, "mcp_servers": []}
+    shoal, pc, calls = await make({
+        ("PUT", "/computers/a1/agent"): (200, out),
+        ("PATCH", "/computers/a1/agent"): (200, out),
+        ("PUT", "/computers/a1/agent/skills"): lambda b, r: (200, {"skills": b["skills"]}),
+        ("PUT", "/computers/a1/agent/mcp"): lambda b, r: (200, {"servers": [{**b["servers"][0], "status": "Ready"}]}),
+    })
+    await pc.agent.configure(provider="openai", model="m", wake_on=["mail"])
+    assert calls[-1][3] == {"provider": "openai", "model": "m", "wake_on": ["mail"]}
+    await pc.agent.update(effort="high")
+    assert calls[-1][:2] == ("PATCH", "/api/v1/computers/a1/agent") and calls[-1][3] == {"effort": "high"}
+    skills = await pc.agent.skills.set([{"name": "style", "content": "Be brief", "always": True}])
+    assert skills[0]["name"] == "style"
+    servers = await pc.agent.mcp_servers.set([{"name": "crm", "url": "https://crm.test/mcp", "headers": {"Authorization": "Bearer {{secret:CRM}}"}}])
+    assert servers[0]["status"] == "Ready"
+    assert calls[-1][3]["servers"][0]["headers"]["Authorization"] == "Bearer {{secret:CRM}}"
+    await shoal.close()
+
+
+async def test_run_wait_and_events_and_approval():
+    states = iter(["running", "approval", "waiting"])
+
+    def get_run(b, r):
+        st = next(states)
+        return 200, {"id": "r1", "state": st, "answer": "42" if st == "waiting" else None,
+                     "approvals": [{"id": "ap1", "tool": "browser", "action": None, "args": None, "expires_at": None}] if st == "approval" else []}
+
+    shoal, pc, calls = await make({
+        ("POST", "/computers/a1/runs"): (201, {"id": "r1", "state": "queued"}),
+        ("GET", "/computers/a1/runs/r1"): get_run,
+        ("POST", "/computers/a1/runs/r1/approvals/ap1"): (200, {"id": "r1", "state": "running"}),
+        ("GET", "/computers/a1/runs/r1/events"): lambda b, r: (200, {"events": [{"seq": 1, "kind": "assistant", "text": "hi"}] if r.url.params["after"] == "0" else [], "next": 1}),
+    })
+    run = await pc.agent.run("What is 6 x 7?")
+    assert calls[-1][3] == {"input": "What is 6 x 7?"}
+    await run.wait(poll=0)
+    assert run.state == "approval" and run.approvals[0].tool == "browser"
+    await run.approve()
+    assert calls[-1][3] == {"decision": "approve"}
+    await run.wait(poll=0)
+    assert run.answer == "42"
+    steps = [e async for e in run.events(follow=False)]
+    assert steps[0]["text"] == "hi"
+    await shoal.close()
+
+
+async def test_failures_raise():
+    shoal, pc, _ = await make({
+        ("POST", "/computers/a1/runs"): (422, {"error": {"code": "refused", "message": "agent is off"}}),
+        ("GET", "/computers/a1/runs/r2"): (200, {"id": "r2", "state": "failed", "error": "model key rejected"}),
+    })
+    with pytest.raises(RefusedError):
+        await pc.agent.run("hi")
+    run = await pc.agent.get_run("r2")
+    with pytest.raises(RunFailedError, match="model key rejected"):
+        await run.wait(poll=0)
+    await shoal.close()

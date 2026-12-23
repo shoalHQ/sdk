@@ -1,0 +1,131 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Shoal;
+
+/**
+ * The Shoal API: give each of your AI agents its own computer.
+ *
+ *     $shoal = new Shoal\Shoal();                   // reads SHOAL_API_KEY
+ *     $pc = $shoal->computer('agent-0042', ['blueprint' => 'bookkeeper']);
+ */
+class Shoal
+{
+    public const VERSION = '0.2.0';
+    public const DEFAULT_BASE_URL = 'https://dev.useshoal.com/api/v1';
+
+    public readonly Transport $transport;
+    /** Secrets for every computer in the organization. */
+    public readonly Secrets $secrets;
+    public readonly Blueprints $blueprints;
+
+    public function __construct(
+        ?string $apiKey = null,
+        ?string $baseUrl = null,
+        float $timeout = 30.0,
+        int $maxRetries = 2,
+        ?Transport $transport = null,
+    ) {
+        if ($transport === null) {
+            $apiKey ??= getenv('SHOAL_API_KEY') ?: null;
+            if (!$apiKey) {
+                throw new ShoalException('Pass apiKey or set SHOAL_API_KEY. Create a key in the dashboard under Settings → API keys.');
+            }
+            $baseUrl ??= getenv('SHOAL_BASE_URL') ?: self::DEFAULT_BASE_URL;
+            $transport = new Transport($apiKey, $baseUrl, $timeout, $maxRetries);
+        }
+        $this->transport = $transport;
+        $this->secrets = new Secrets($transport, '/secrets');
+        $this->blueprints = new Blueprints($transport);
+    }
+
+    /**
+     * The computer for this agent id. The first call creates it with these options (blueprint, size, labels,
+     * internet, stop_when_idle, metadata); every later call returns the same computer unchanged.
+     */
+    public function computer(string $agentId, array $options = []): Computer
+    {
+        return new Computer($this->transport, $this->transport->request('POST', '/computers', ['agent_id' => $agentId] + $options, retry: true));
+    }
+
+    /** The computer for this agent id, without creating one. Throws NotFoundError. */
+    public function getComputer(string $agentId): Computer
+    {
+        return new Computer($this->transport, $this->transport->request('GET', '/computers/' . rawurlencode($agentId)));
+    }
+
+    /** @return \Generator<Computer> every computer, in agent id order; with a label, only those that carry it. */
+    public function computers(?string $label = null): \Generator
+    {
+        $after = null;
+        do {
+            $page = $this->transport->request('GET', '/computers', query: ['label' => $label, 'limit' => 100, 'after' => $after]);
+            foreach ($page['data'] ?? [] as $row) {
+                yield new Computer($this->transport, $row);
+            }
+            $after = $page['next'] ?? null;
+        } while ($after);
+    }
+
+    /** One page of events, newest first: ['data' => [...], 'next' => ...]. Pass next as before for the following page. */
+    public function events(?string $agentId = null, ?string $type = null, ?string $before = null, int $limit = 50): array
+    {
+        return $this->transport->request('GET', '/events', query: ['agent_id' => $agentId, 'type' => $type, 'before' => $before, 'limit' => $limit]);
+    }
+
+    /** A month's usage and cost. $month is YYYY-MM (null: this month); $by is null, 'day' or 'computer'. */
+    public function usage(?string $month = null, ?string $by = null): array
+    {
+        return $this->transport->request('GET', '/usage', query: ['month' => $month, 'by' => $by]);
+    }
+
+    public function invoices(): array
+    {
+        return $this->transport->request('GET', '/invoices')['data'] ?? [];
+    }
+}
+
+/** Secrets by name. Values go in and are never returned. */
+class Secrets
+{
+    public function __construct(private readonly Transport $t, private readonly string $base) {}
+
+    /** $kind is 'value' or 'totp'. */
+    public function set(string $name, string $value, string $kind = 'value'): array
+    {
+        return $this->t->request('PUT', $this->base . '/' . rawurlencode($name), ['value' => $value, 'kind' => $kind]);
+    }
+
+    /** The names that can be used. */
+    public function list(): array
+    {
+        return $this->t->request('GET', $this->base)['data'] ?? [];
+    }
+
+    public function delete(string $name): void
+    {
+        $this->t->request('DELETE', $this->base . '/' . rawurlencode($name));
+    }
+}
+
+class Blueprints
+{
+    public function __construct(private readonly Transport $t) {}
+
+    public function list(): array
+    {
+        return $this->t->request('GET', '/blueprints')['data'] ?? [];
+    }
+
+    public function get(string $slug): array
+    {
+        return $this->t->request('GET', '/blueprints/' . rawurlencode($slug));
+    }
+
+    /** Creates or updates one. A changed init script queues a new image build. */
+    public function put(string $slug, array $spec): array
+    {
+        return $this->t->request('PUT', '/blueprints/' . rawurlencode($slug), $spec);
+    }
+}

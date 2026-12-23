@@ -1,0 +1,160 @@
+package com.useshoal;
+
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.BiFunction;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+/** Runs against a stand-in server on localhost. No test framework: `java ShoalTest` exits 1 on a failure. */
+public final class ShoalTest {
+    record Call(String method, String path, String query, Object body) {}
+    record Answer(int status, Object body) {}
+
+    static int failures = 0;
+
+    static void check(boolean ok, String what) {
+        if (!ok) {
+            failures++;
+            System.out.println("FAIL " + what);
+        }
+    }
+
+    static <T extends Throwable> T throwsLike(Class<T> type, Runnable r, String what) {
+        try {
+            r.run();
+        } catch (Throwable e) {
+            if (type.isInstance(e)) return type.cast(e);
+            check(false, what + ": threw " + e);
+            return null;
+        }
+        check(false, what + ": nothing thrown");
+        return null;
+    }
+
+    /** A server that answers "METHOD /path" from routes and records calls; returns a client pointed at it. */
+    static Shoal serve(Map<String, BiFunction<Call, List<Call>, Answer>> routes, List<Call> calls) throws Exception {
+        HttpServer srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        srv.createContext("/", ex -> {
+            String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            String path = ex.getRequestURI().getPath().replaceFirst("^/api/v1", "");
+            Call c = new Call(ex.getRequestMethod(), path, ex.getRequestURI().getQuery(), body.isEmpty() ? null : Json.parse(body));
+            calls.add(c);
+            var h = routes.get(c.method() + " " + path);
+            Answer a = h == null ? new Answer(404, Map.of("error", Map.of("code", "not_found", "message", "no route"))) : h.apply(c, calls);
+            byte[] out = Json.stringify(a.body()).getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(a.status(), out.length);
+            ex.getResponseBody().write(out);
+            ex.close();
+        });
+        srv.start();
+        return Shoal.builder().apiKey("sk_test").baseUrl("http://127.0.0.1:" + srv.getAddress().getPort() + "/api/v1").maxRetries(0).build();
+    }
+
+    static BiFunction<Call, List<Call>, Answer> fixed(int status, Object body) {
+        return (c, all) -> new Answer(status, body);
+    }
+
+    static final Map<String, Object> PC = Map.of("id", "cmp_1", "agent_id", "a1", "status", "idle", "size", "1gb");
+
+    public static void main(String[] args) throws Exception {
+        // Computers, secrets, errors
+        {
+            List<Call> calls = new ArrayList<>();
+            Shoal s = serve(Map.of(
+                    "POST /computers", fixed(201, PC),
+                    "PUT /computers/a1/secrets/TOKEN", fixed(200, Map.of("name", "TOKEN")),
+                    "GET /computers/missing", fixed(404, Map.of("error", Map.of("code", "not_found", "message", "nope")))), calls);
+            Computer pc = s.computer("a1", Map.of("blueprint", "books"));
+            check("a1".equals(pc.agentId()), "agent id");
+            check("books".equals(((Map<?, ?>) calls.get(0).body()).get("blueprint")), "blueprint sent");
+            pc.secrets().set("TOKEN", "v");
+            check("value".equals(((Map<?, ?>) calls.get(1).body()).get("kind")), "secret kind");
+            throwsLike(ShoalException.NotFound.class, () -> s.getComputer("missing"), "not found");
+            throwsLike(ShoalException.NotAvailable.class, pc::mcp, "mcp not ready");
+        }
+        // Agent: configure, MCP servers, skills, run, wait through an approval, events
+        {
+            List<Call> calls = new ArrayList<>();
+            LinkedList<String> states = new LinkedList<>(List.of("running", "approval", "waiting"));
+            Shoal s = serve(Map.of(
+                    "POST /computers", fixed(200, PC),
+                    "PUT /computers/a1/agent", fixed(200, Map.of("enabled", true)),
+                    "PUT /computers/a1/agent/mcp", (c, all) -> new Answer(200, Map.of("servers", List.of(Map.of("name", "crm", "status", "Ready")))),
+                    "PUT /computers/a1/agent/skills", (c, all) -> new Answer(200, c.body()),
+                    "POST /computers/a1/runs", fixed(201, Map.of("id", "r1", "state", "queued")),
+                    "GET /computers/a1/runs/r1", (c, all) -> {
+                        String st = states.size() > 1 ? states.removeFirst() : states.getFirst();
+                        Map<String, Object> run = new java.util.HashMap<>(Map.of("id", "r1", "state", st));
+                        if (st.equals("approval")) run.put("approvals", List.of(Map.of("id", "ap1", "tool", "browser")));
+                        if (st.equals("waiting")) run.put("answer", "42");
+                        return new Answer(200, run);
+                    },
+                    "POST /computers/a1/runs/r1/approvals/ap1", fixed(200, Map.of("id", "r1", "state", "running")),
+                    "GET /computers/a1/runs/r1/events", (c, all) -> new Answer(200, Map.of(
+                            "events", c.query().contains("after=0") ? List.of(Map.of("seq", 1, "kind", "assistant", "text", "hi")) : List.of(),
+                            "next", 1))), calls);
+            Agent agent = s.computer("a1").agent();
+            agent.configure(Map.of("provider", "openai", "model", "m", "wake_on", List.of("mail")));
+            check("openai".equals(((Map<?, ?>) calls.get(1).body()).get("provider")), "configure body");
+            var servers = agent.setMcpServers(List.of(Map.of("name", "crm", "url", "https://crm.test/mcp",
+                    "headers", Map.of("Authorization", "Bearer {{secret:CRM}}"))));
+            check("Ready".equals(servers.get(0).get("status")), "mcp status");
+            Object sentHeader = ((Map<?, ?>) ((Map<?, ?>) ((List<?>) ((Map<?, ?>) calls.get(2).body()).get("servers")).get(0)).get("headers")).get("Authorization");
+            check("Bearer {{secret:CRM}}".equals(sentHeader), "secret template sent as written");
+            check("style".equals(agent.setSkills(List.of(Map.of("name", "style", "content", "Be brief", "always", true))).get(0).get("name")), "skills");
+            Run run = agent.run("What is 6 x 7?");
+            run.waitFor(Duration.ofSeconds(5), Duration.ofMillis(1));
+            check("approval".equals(run.state()), "stops for approval");
+            run.approve();
+            check("approve".equals(((Map<?, ?>) calls.get(calls.size() - 1).body()).get("decision")), "approve body");
+            run.waitFor(Duration.ofSeconds(5), Duration.ofMillis(1));
+            check("42".equals(run.answer()), "answer");
+            List<Object> steps = new ArrayList<>();
+            run.follow(steps::add);
+            check(steps.size() == 1 && "hi".equals(((Map<?, ?>) steps.get(0)).get("text")), "follow steps");
+        }
+        // Refusal and failed run
+        {
+            List<Call> calls = new ArrayList<>();
+            Shoal s = serve(Map.of(
+                    "POST /computers", fixed(200, PC),
+                    "POST /computers/a1/runs", fixed(422, Map.of("error", Map.of("code", "refused", "message", "agent is off"))),
+                    "GET /computers/a1/runs/r2", fixed(200, Map.of("id", "r2", "state", "failed", "error", "model key rejected"))), calls);
+            Agent agent = s.computer("a1").agent();
+            throwsLike(ShoalException.Refused.class, () -> agent.run("hi"), "refused");
+            var failed = throwsLike(ShoalException.RunFailed.class, () -> agent.getRun("r2").waitFor(Duration.ofSeconds(5), Duration.ofMillis(1)), "run failed");
+            check(failed != null && failed.getMessage().contains("model key rejected"), "failure reason");
+        }
+        // Callbacks
+        {
+            String body = "{\"id\":\"evt_1\",\"type\":\"mail.received\",\"org\":\"acme\",\"agent_id\":\"a1\",\"created_at\":\"2026-12-14T00:00:00Z\",\"data\":{\"x\":1}}";
+            BiFunction<Long, String, String> sign = (ts, secret) -> {
+                try {
+                    Mac mac = Mac.getInstance("HmacSHA256");
+                    mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+                    return "t=" + ts + ",v1=" + HexFormat.of().formatHex(mac.doFinal((ts + "." + body).getBytes(StandardCharsets.UTF_8)));
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            };
+            long now = System.currentTimeMillis();
+            check("mail.received".equals(Callbacks.verify(body, sign.apply(now, "whsec_test"), "whsec_test").get("type")), "good callback");
+            for (String bad : new String[] {sign.apply(now, "whsec_other"), sign.apply(now - 600_000, "whsec_test"), null, "nonsense"})
+                throwsLike(ShoalException.Signature.class, () -> Callbacks.verify(body, bad, "whsec_test"), "bad callback " + bad);
+        }
+        // JSON round trip
+        Object j = Json.parse("{\"a\":[1,2.5,\"x\\n\\u00e9\",true,null],\"b\":{}}");
+        check(Json.stringify(j).equals("{\"a\":[1,2.5,\"x\\né\",true,null],\"b\":{}}"), "json round trip: " + Json.stringify(j));
+
+        System.out.println(failures == 0 ? "all tests passed" : failures + " failed");
+        System.exit(failures == 0 ? 0 : 1);
+    }
+}

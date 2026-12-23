@@ -1,0 +1,123 @@
+package com.useshoal;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+
+/** One run of the computer's agent. Get one with {@link Agent#run}. */
+public final class Run {
+    private static final Set<String> FINISHED = Set.of("waiting", "done", "failed", "cancelled");
+    private final Agent agent;
+    private Data d;
+
+    Run(Agent agent, Object data) {
+        this.agent = agent;
+        this.d = new Data(data);
+    }
+
+    public String id() { return d.str("id"); }
+    /** queued, running, approval, waiting (answered), failed or cancelled. */
+    public String state() { return d.str("state"); }
+    public String answer() { return d.str("answer"); }
+    public String error() { return d.str("error"); }
+    public String createdAt() { return d.str("created_at"); }
+    public Map<String, Object> usage() { return d.map("usage"); }
+    /** Steps waiting on a person: each { id, tool, action, args, expires_at }. */
+    public List<Map<String, Object>> approvals() { return d.list("approvals"); }
+    public List<Map<String, Object>> helpers() { return d.list("helpers"); }
+    public Map<String, Object> raw() { return d.m; }
+
+    /** True once the run has stopped. "waiting" means it answered and can be continued. */
+    public boolean finished() { return FINISHED.contains(state()); }
+
+    private String path() { return agent.runsPath + "/" + Transport.enc(id()); }
+
+    private Run load(Object data) {
+        d = new Data(data);
+        return this;
+    }
+
+    public Run refresh() {
+        return load(agent.t.request("GET", path(), null, null, null));
+    }
+
+    /**
+     * Waits until the run stops, or stops for an approval (state "approval"). Throws RunFailed if it failed or was
+     * cancelled, RunTimeout after the timeout.
+     */
+    public Run waitFor(Duration timeout, Duration poll) {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (!finished() && !"approval".equals(state())) {
+            if (System.nanoTime() >= deadline) throw new ShoalException.RunTimeout(this);
+            try {
+                Thread.sleep(poll.toMillis());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new ShoalException.RunTimeout(this);
+            }
+            refresh();
+        }
+        if ("failed".equals(state()) || "cancelled".equals(state())) throw new ShoalException.RunFailed(this);
+        return this;
+    }
+
+    /** Waits up to ten minutes, checking every two seconds. */
+    public Run waitFor() {
+        return waitFor(Duration.ofMinutes(10), Duration.ofSeconds(2));
+    }
+
+    /** One page of steps after a cursor, waiting up to {@code waitSecs} (at most 25) for new ones: { events, next }. */
+    public Map<String, Object> events(long after, int waitSecs) {
+        return new Data(agent.t.request("GET", path() + "/events", null, Transport.compact("after", after, "wait", waitSecs), null)).m;
+    }
+
+    /** Calls {@code onStep} for each step, oldest first, until the run stops. */
+    public void follow(Consumer<Map<String, Object>> onStep) {
+        long after = 0;
+        while (true) {
+            Data page = new Data(events(after, 20));
+            List<Map<String, Object>> steps = page.list("events");
+            steps.forEach(onStep);
+            Long next = page.num("next");
+            if (next != null) after = next;
+            if (steps.isEmpty()) {
+                refresh();
+                if (finished()) return;
+            }
+        }
+    }
+
+    /** Sends the running agent a message; it reads it at its next step. */
+    public Run message(String text) {
+        return load(agent.t.request("POST", path() + "/messages", Map.of("input", text), null, null));
+    }
+
+    public Run cancel() {
+        return load(agent.t.request("POST", path() + "/cancel", null, null, null));
+    }
+
+    /** Approves a waiting step: by id, or the only one waiting when id is null. */
+    public Run approve(String approval, String reason) { return decide("approve", approval, reason); }
+    public Run approve() { return approve(null, null); }
+
+    public Run deny(String approval, String reason) { return decide("deny", approval, reason); }
+    public Run deny() { return deny(null, null); }
+
+    private Run decide(String decision, String approval, String reason) {
+        String id = approval;
+        if (id == null) {
+            List<Map<String, Object>> waiting = approvals();
+            if (waiting.size() != 1)
+                throw new ShoalException("Run " + id() + " has " + waiting.size() + " approvals waiting; pass the id of one.");
+            id = String.valueOf(waiting.get(0).get("id"));
+        }
+        return load(agent.t.request("POST", path() + "/approvals/" + Transport.enc(id), Transport.compact("decision", decision, "reason", reason), null, null));
+    }
+
+    /** Starts a new run that carries on from this one's conversation. */
+    public Run followUp(String text) {
+        return agent.run(text, id());
+    }
+}
