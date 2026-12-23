@@ -85,6 +85,9 @@ impl Agent {
         if run.state() == "approval" {
             return Err(Error::new(ErrorKind::RunTimeout, format!("Run {} is waiting for an approval", run.id())));
         }
+        if run.state() == "question" {
+            return Err(Error::new(ErrorKind::RunTimeout, format!("Run {} asked a question and waits for the answer", run.id())));
+        }
         Ok(run.answer().unwrap_or_default().to_string())
     }
 
@@ -119,7 +122,7 @@ impl Run {
     pub fn id(&self) -> &str {
         self.str("id").unwrap_or_default()
     }
-    /// queued, running, approval, waiting (answered), failed or cancelled.
+    /// queued, running, approval, question, waiting (answered), failed or cancelled.
     pub fn state(&self) -> &str {
         self.str("state").unwrap_or_default()
     }
@@ -132,6 +135,10 @@ impl Run {
     /// Steps waiting on a person: each `{ id, tool, action, args, expires_at }`.
     pub fn approvals(&self) -> Vec<Value> {
         list(&self.data, "approvals")
+    }
+    /// Questions the agent asked the person and waits on: each `{ id, question, choices, expires_at }`.
+    pub fn questions(&self) -> Vec<Value> {
+        list(&self.data, "questions")
     }
     /// True once the run has stopped. "waiting" means it answered and can be continued.
     pub fn finished(&self) -> bool {
@@ -152,11 +159,12 @@ impl Run {
         Ok(())
     }
 
-    /// Waits until the run stops, or stops for an approval (state "approval"). Errors with
+    /// Waits until the run stops, or stops for a person: an approval (state "approval") or a question (state
+    /// "question"). Errors with
     /// [`ErrorKind::RunFailed`] if it failed or was cancelled, [`ErrorKind::RunTimeout`] after `timeout`.
     pub async fn wait(&mut self, timeout: Duration, poll: Duration) -> Result<()> {
         let deadline = Instant::now() + timeout;
-        while !self.finished() && self.state() != "approval" {
+        while !self.finished() && self.state() != "approval" && self.state() != "question" {
             if Instant::now() >= deadline {
                 return Err(Error::new(ErrorKind::RunTimeout, format!("Run {} was still {} when the wait ended", self.id(), self.state())));
             }
@@ -183,6 +191,22 @@ impl Run {
 
     pub async fn cancel(&mut self) -> Result<()> {
         self.post("/cancel", None).await
+    }
+
+    /// Answers a question the agent asked (agent.question): by its id, or the only one waiting when `question` is
+    /// None. When it gave choices, the answer must be one of them. The run carries on from where it waited.
+    pub async fn reply(&mut self, question: Option<&str>, answer: &str) -> Result<()> {
+        let id = match question {
+            Some(q) => q.to_string(),
+            None => {
+                let waiting = self.questions();
+                if waiting.len() != 1 {
+                    return Err(Error::new(ErrorKind::InvalidRequest, format!("Run {} has {} questions waiting; pass the id of one.", self.id(), waiting.len())));
+                }
+                waiting[0].get("id").and_then(Value::as_str).unwrap_or_default().to_string()
+            }
+        };
+        self.post(&format!("/questions/{}", seg(&id)), Some(json!({ "answer": answer }))).await
     }
 
     /// Approves a waiting step: by id, or the only one waiting when `approval` is None.

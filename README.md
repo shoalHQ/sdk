@@ -33,10 +33,14 @@ Each server SDK reads your key from `SHOAL_API_KEY`. Create one in the dashboard
 A computer can be used **directly as an MCP server** (give your own agent `pc.mcp()`), or through **Shoal's agent
 loop** on it (`pc.agent`: runs, steps, messages, approvals). Every server SDK does both.
 
-**Apps never hold a key.** The mobile SDKs (Android, iOS, React Native, and browsers with the TypeScript SDK) use a
-**computer session** your backend makes with `computer_session` / `computerSession`: a token for one computer, for
-up to a day, that opens its MCP server, its agent loop and its live events, and nothing else. For an app that only
-shows activity, `stream_link` / `streamLink` makes a one-minute link to live events alone.
+Only Shoal's agent needs a connection to your app: an agent loop of your own already talks to your app itself. When
+Shoal runs the agent, the app follows it and answers it. It sees `agent.said`, `agent.question`,
+`agent.needs_approval`, `agent.sent`, then `agent.answered` or `agent.failed`, never the agent's tool calls.
+
+**Apps never hold a key.** Your backend gives the app a one-minute `stream_link` / `streamLink` to watch, and passes
+the person's answers on with `run.reply()` and `run.approve()`. For an app that answers the agent itself, a
+`computer_session` / `computerSession` is a token for one computer, for up to a day: its agent's runs, questions,
+approvals and events, and nothing else.
 
 ## A first computer
 

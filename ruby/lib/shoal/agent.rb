@@ -1,7 +1,10 @@
 module Shoal
+  # The events meant for a person, as an app shows them. A stream link for an app carries only these.
+  APP_EVENTS = %w[agent.said agent.question agent.needs_approval agent.answered agent.failed agent.sent].freeze
+
   # One run of the computer's agent. Get one with Agent#run.
   class Run
-    FIELDS = %w[id state answer error origin continued_from created_at updated_at usage approvals helpers].freeze
+    FIELDS = %w[id state answer error origin continued_from created_at updated_at usage approvals questions helpers].freeze
     FINISHED = %w[waiting done failed cancelled].freeze
     attr_reader(*FIELDS)
 
@@ -19,11 +22,12 @@ module Shoal
       load(t.request("GET", path))
     end
 
-    # Wait until the run stops, or stops for an approval (state "approval"). Read #answer.
+    # Wait until the run stops, or stops for a person: an approval (state "approval") or a question (state
+    # "question"). Read #answer, or #approvals and #questions when it waits on someone.
     # Raises RunFailedError if it failed or was cancelled, RunTimeoutError after timeout seconds.
     def wait(timeout: 600, poll: 2, raise_on_failure: true)
       deadline = timeout && (Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout)
-      until finished? || state == "approval"
+      until finished? || %w[approval question].include?(state)
         raise RunTimeoutError, self if deadline && Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
 
         sleep(poll)
@@ -62,6 +66,17 @@ module Shoal
     end
 
     # Approve a waiting step: by id, or the only one waiting.
+    # Answers a question the agent asked (agent.question): by its id, or the only one waiting when it is nil.
+    # When it gave choices, the answer must be one of them. The run carries on from where it waited.
+    def reply(question, answer)
+      if question.nil?
+        raise Error, "Run #{id} has #{questions.length} questions waiting; pass the id of one." unless questions.length == 1
+
+        question = questions.first["id"]
+      end
+      load(t.request("POST", "#{path}/questions/#{Shoal.seg(question)}", body: { answer: answer }))
+    end
+
     def approve(approval = nil, reason: nil)
       decide("approve", approval, reason)
     end
@@ -101,6 +116,7 @@ module Shoal
     def load(d)
       FIELDS.each { |f| instance_variable_set("@#{f}", d[f]) if d.key?(f) }
       @approvals ||= []
+      @questions ||= []
       @helpers ||= []
       @usage ||= {}
       self
@@ -169,6 +185,7 @@ module Shoal
     def ask(input, timeout: 600)
       r = run(input).wait(timeout: timeout)
       raise Error.new("Run #{r.id} is waiting for an approval", code: "approval") if r.state == "approval"
+      raise Error.new("Run #{r.id} asked a question and waits for the answer", code: "question") if r.state == "question"
 
       r.answer || ""
     end

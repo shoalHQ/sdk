@@ -37,6 +37,9 @@ public struct ComputerSession: Decodable, Sendable {
     }
 }
 
+/// The events meant for a person, as an app shows them. A stream link for an app carries only these.
+public let appEvents = ["agent.said", "agent.question", "agent.needs_approval", "agent.answered", "agent.failed", "agent.sent"]
+
 /// An error from Shoal: the HTTP status, Shoal's code (such as `refused` or `agent_off`) and its message.
 public struct ShoalError: Error, LocalizedError, Sendable {
     public let status: Int
@@ -45,18 +48,13 @@ public struct ShoalError: Error, LocalizedError, Sendable {
     public var errorDescription: String? { message }
 }
 
-/// The computer's MCP server for an agent of your own. The header carries the current session.
-public struct McpConfig: Sendable {
-    public let url: URL
-    public let headers: [String: String]
-}
-
-/// One computer in an iOS or macOS app, with sessions your backend makes, so no API key ships in the app. It can
-/// use the computer two ways, and see what happens on it:
+/// Shoal's agent on one computer, in an iOS or macOS app, with sessions your backend makes, so no API key ships in
+/// the app. The agent runs on Shoal; the app follows it and answers it:
 ///
-/// - `agent`: Shoal's agent loop on the computer: run, ask, follow steps, send messages, answer approvals.
-/// - `mcp()`: the computer's MCP server, for an agent of your own.
-/// - `events()`: the computer's live events.
+/// - `agent`: start runs, follow them, send messages, answer its questions and approvals.
+/// - `events()`: what the person should see, live (`appEvents`).
+///
+/// A session doesn't open the computer's MCP server: that is for an agent loop of your own, on your server.
 ///
 /// ```swift
 /// let pc = ShoalComputer(agentId: "agent-0042") { try await myAPI.shoalSession() }
@@ -84,17 +82,12 @@ public final class ShoalComputer: @unchecked Sendable {
         self.getSession = getSession
     }
 
-    /// The computer's MCP server, with the current session. Call again when the session nears its end.
-    public func mcp() async throws -> McpConfig {
-        let s = try await sessionNow()
-        let url = URL(string: s.mcpUrl ?? "\(baseURL)\(path)/mcp")!
-        return McpConfig(url: url, headers: ["Authorization": "Bearer \(s.token)"])
-    }
-
     /// The computer's live events, over a WebSocket kept open and reconnected.
     public func events(after: String? = nil, onConnect: (@Sendable () -> Void)? = nil) -> AsyncThrowingStream<ShoalEvent, Error> {
         ShoalEvents(session: session) { [self] from in
-            let link = try await self.call("POST", "/stream", body: from.map { ["after": .string($0)] } ?? [:])
+            var body: [String: JSONValue] = ["types": .array(appEvents.map { .string($0) })]
+            if let from { body["after"] = .string(from) }
+            let link = try await self.call("POST", "/stream", body: body)
             guard let url = link["url"]?.stringValue else { throw ShoalError(status: 0, code: nil, message: "No link in Shoal's answer") }
             return url
         }.events(after: after, onConnect: onConnect)
@@ -189,6 +182,7 @@ public final class ShoalComputer: @unchecked Sendable {
             var r = try await run(input)
             try await r.wait(timeout: timeout)
             if r.state == "approval" { throw ShoalError(status: 0, code: "approval", message: "Run \(r.id) is waiting for an approval") }
+            if r.state == "question" { throw ShoalError(status: 0, code: "question", message: "Run \(r.id) asked a question and waits for the answer") }
             return r.answer ?? ""
         }
     }
@@ -200,12 +194,14 @@ public final class ShoalComputer: @unchecked Sendable {
         public private(set) var data: JSONValue
 
         public var id: String { data["id"]?.stringValue ?? "" }
-        /// queued, running, approval, waiting (answered), failed or cancelled.
+        /// queued, running, approval, question, waiting (answered), failed or cancelled.
         public var state: String { data["state"]?.stringValue ?? "" }
         public var answer: String? { data["answer"]?.stringValue }
         public var error: String? { data["error"]?.stringValue }
         /// Steps waiting on a person: each `{ id, tool, action, args, expires_at }`.
         public var approvals: [JSONValue] { if case .array(let a)? = data["approvals"] { return a }; return [] }
+        /// Questions it asked the person and waits on: each `{ id, question, choices, expires_at }`.
+        public var questions: [JSONValue] { if case .array(let a)? = data["questions"] { return a }; return [] }
         /// True once the run has stopped. "waiting" means it answered and can be continued.
         public var finished: Bool { ["waiting", "done", "failed", "cancelled"].contains(state) }
         var runPath: String { "\(computer.path)/runs/\(id)" }
@@ -214,10 +210,10 @@ public final class ShoalComputer: @unchecked Sendable {
             data = try await computer.call("GET", runPath)
         }
 
-        /// Waits until the run stops, or stops for an approval. Throws if it failed or was cancelled.
+        /// Waits until the run stops, or stops for a person (an approval or a question). Throws if it failed or was cancelled.
         public mutating func wait(timeout: TimeInterval = 600, poll: TimeInterval = 2) async throws {
             let deadline = Date().addingTimeInterval(timeout)
-            while !finished && state != "approval" {
+            while !finished && state != "approval" && state != "question" {
                 if Date() > deadline { throw ShoalError(status: 0, code: "timeout", message: "Run \(id) was still \(state) when the wait ended") }
                 try await Task.sleep(nanoseconds: UInt64(poll * 1_000_000_000))
                 try await refresh()
@@ -239,6 +235,15 @@ public final class ShoalComputer: @unchecked Sendable {
 
         public mutating func cancel() async throws {
             data = try await computer.call("POST", runPath + "/cancel")
+        }
+
+        /// Answers a question it asked (agent.question): by id, or the only one waiting when `question` is nil. When
+        /// it gave choices, the answer must be one of them. The run carries on from where it waited.
+        public mutating func reply(_ question: String?, _ answer: String) async throws {
+            guard let id = question ?? (questions.count == 1 ? questions[0]["id"]?.stringValue : nil) else {
+                throw ShoalError(status: 0, code: "invalid_request", message: "Run \(self.id) has \(questions.count) questions waiting; pass the id of one.")
+            }
+            data = try await computer.call("POST", "\(runPath)/questions/\(id)", body: ["answer": .string(answer)])
         }
 
         /// Approves a waiting step: by id, or the only one waiting when `approval` is nil.

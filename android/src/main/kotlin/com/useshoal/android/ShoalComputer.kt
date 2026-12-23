@@ -31,6 +31,9 @@ data class ComputerSession(val token: String, val expiresAt: Instant, val agentI
     }
 }
 
+/** The events meant for a person, as an app shows them. A stream link for an app carries only these. */
+val APP_EVENTS = listOf("agent.said", "agent.question", "agent.needs_approval", "agent.answered", "agent.failed", "agent.sent")
+
 /** Asks your backend for a computer session. */
 fun interface SessionSource {
     suspend fun session(): ComputerSession
@@ -39,16 +42,14 @@ fun interface SessionSource {
 /** An error from Shoal: the HTTP status, Shoal's code (such as `refused` or `agent_off`) and its message. */
 class ShoalException(val status: Int, val code: String?, message: String) : Exception(message)
 
-/** The computer's MCP server for an agent of your own. The header carries the current session. */
-data class McpConfig(val url: String, val headers: Map<String, String>)
-
 /**
- * One computer in an Android app, with sessions your backend makes, so no API key ships in the app. It can use
- * the computer two ways, and see what happens on it:
+ * Shoal's agent on one computer, in an Android app, with sessions your backend makes, so no API key ships in the
+ * app. The agent runs on Shoal; the app follows it and answers it:
  *
- *  - [agent]: Shoal's agent loop on the computer: run, ask, follow steps, send messages, answer approvals.
- *  - [mcp]: the computer's MCP server, for an agent of your own.
- *  - [events]: the computer's live events.
+ *  - [agent]: start runs, follow them, send messages, answer its questions and approvals.
+ *  - [events]: what the person should see, live ([APP_EVENTS]).
+ *
+ * A session doesn't open the computer's MCP server: that is for an agent loop of your own, on your server.
  *
  * ```
  * val pc = ShoalComputer("agent-0042") { ComputerSession.fromJson(myApi.shoalSession()) }
@@ -68,16 +69,10 @@ class ShoalComputer(
     /** Shoal's agent loop on this computer. */
     val agent = Agent()
 
-    /** The computer's MCP server, with the current session. Call again when the session nears its end. */
-    suspend fun mcp(): McpConfig {
-        val s = current()
-        return McpConfig(s.mcpUrl ?: "$baseUrl$path/mcp", mapOf("Authorization" to "Bearer ${s.token}"))
-    }
-
-    /** The computer's live events, over a WebSocket kept open and reconnected. */
+    /** What the person should see on this computer, live, over a WebSocket kept open and reconnected. */
     fun events(after: String? = null): Flow<ShoalEvent> =
         ShoalEvents({ from ->
-            val body = JSONObject()
+            val body = JSONObject().put("types", JSONArray(APP_EVENTS))
             if (from != null) body.put("after", from)
             call("POST", "/stream", body).getString("url")
         }, client).events(after)
@@ -142,10 +137,11 @@ class ShoalComputer(
             return (0 until arr.length()).map { Run(arr.getJSONObject(it)) }
         }
 
-        /** Starts a run, waits for it and returns the answer. Throws if it fails or waits on an approval. */
+        /** Starts a run, waits for it and returns the answer. Throws if it fails or waits on a person. */
         suspend fun ask(input: String, timeoutMs: Long = 600_000): String {
             val r = run(input).waitFor(timeoutMs)
             if (r.state == "approval") throw ShoalException(0, "approval", "Run ${r.id} is waiting for an approval")
+            if (r.state == "question") throw ShoalException(0, "question", "Run ${r.id} asked a question and waits for the answer")
             return r.answer ?: ""
         }
     }
@@ -155,13 +151,16 @@ class ShoalComputer(
         var data: JSONObject = data
             private set
         val id: String get() = data.optString("id")
-        /** queued, running, approval, waiting (answered), failed or cancelled. */
+        /** queued, running, approval, question, waiting (answered), failed or cancelled. */
         val state: String get() = data.optString("state")
         val answer: String? get() = if (data.isNull("answer")) null else data.optString("answer")
         val error: String? get() = if (data.isNull("error")) null else data.optString("error")
         /** Steps waiting on a person: each `{ id, tool, action, args, expires_at }`. */
         val approvals: List<JSONObject>
             get() = data.optJSONArray("approvals")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
+        /** Questions it asked the person and waits on: each `{ id, question, choices, expires_at }`. */
+        val questions: List<JSONObject>
+            get() = data.optJSONArray("questions")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
         /** True once the run has stopped. "waiting" means it answered and can be continued. */
         val finished: Boolean get() = state in setOf("waiting", "done", "failed", "cancelled")
 
@@ -169,10 +168,10 @@ class ShoalComputer(
 
         suspend fun refresh(): Run = apply { data = call("GET", runPath, null) }
 
-        /** Waits until the run stops, or stops for an approval. Throws if it failed or was cancelled. */
+        /** Waits until the run stops, or stops for a person (an approval or a question). Throws if it failed or was cancelled. */
         suspend fun waitFor(timeoutMs: Long = 600_000, pollMs: Long = 2_000): Run {
             val deadline = System.currentTimeMillis() + timeoutMs
-            while (!finished && state != "approval") {
+            while (!finished && state != "approval" && state != "question") {
                 if (System.currentTimeMillis() > deadline) throw ShoalException(0, "timeout", "Run $id was still $state when the wait ended")
                 delay(pollMs)
                 refresh()
@@ -189,6 +188,17 @@ class ShoalComputer(
         suspend fun message(text: String): Run = apply { data = call("POST", "$runPath/messages", JSONObject().put("input", text)) }
 
         suspend fun cancel(): Run = apply { data = call("POST", "$runPath/cancel", null) }
+
+        /**
+         * Answers a question it asked (agent.question): by id, or the only one waiting when [question] is null. When
+         * it gave choices, the answer must be one of them. The run carries on from where it waited.
+         */
+        suspend fun reply(question: String?, answer: String): Run {
+            val id = question ?: questions.singleOrNull()?.optString("id")
+                ?: throw ShoalException(0, "invalid_request", "Run ${this.id} has ${questions.size} questions waiting; pass the id of one.")
+            data = call("POST", "$runPath/questions/${enc(id)}", JSONObject().put("answer", answer))
+            return this
+        }
 
         /** Approves a waiting step: by id, or the only one waiting when [approval] is null. */
         suspend fun approve(approval: String? = null, reason: String? = null): Run = decide("approve", approval, reason)

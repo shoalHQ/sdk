@@ -107,6 +107,30 @@ check($run->answer === '42', 'answer');
 $steps = iterator_to_array($run->follow(), false);
 check(count($steps) === 1 && $steps[0]['text'] === 'hi', 'follow steps');
 
+// A question stops the wait; reply answers it
+$states = ['running', 'question', 'waiting'];
+$t = new StubTransport([
+    'POST /computers' => [200, $pc],
+    'POST /computers/a1/runs' => [201, ['id' => 'r1', 'state' => 'queued']],
+    'GET /computers/a1/runs/r1' => function () use (&$states) {
+        $st = count($states) > 1 ? array_shift($states) : $states[0];
+        $run = ['id' => 'r1', 'state' => $st];
+        if ($st === 'question') $run['questions'] = [['id' => 'q1', 'question' => 'Which colour?', 'choices' => ['red', 'blue']]];
+        if ($st === 'waiting') $run['answer'] = 'blue';
+        return [200, $run];
+    },
+    'POST /computers/a1/runs/r1/questions/q1' => fn($call) => in_array($call['body']['answer'], ['red', 'blue'], true)
+        ? [200, ['id' => 'r1', 'state' => 'running']]
+        : [422, ['error' => ['code' => 'refused', 'message' => 'not one of the choices']]],
+]);
+$run = (new Shoal(transport: $t))->computer('a1')->agent()->run('Ask me a colour')->wait(5, 0.001);
+check($run->state === 'question' && $run->questions[0]['choices'] === ['red', 'blue'], 'stops for a question');
+throws(RefusedError::class, fn() => $run->reply('q1', 'green'), 'answer outside the choices');
+$run->reply(null, 'blue');
+check(end($t->calls)['path'] === '/computers/a1/runs/r1/questions/q1', 'reply path');
+$run->wait(5, 0.001);
+check($run->answer === 'blue', 'answer after reply');
+
 // Refusal and a failed run
 $t = new StubTransport([
     'POST /computers' => [200, $pc],

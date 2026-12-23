@@ -8,17 +8,19 @@ dependencies {
 }
 ```
 
-## Two ways to use a computer, no key in the app
+## Follow Shoal's agent, no key in the app
 
 A Shoal API key opens your whole organization, so it stays on your server. Your backend gives the app a
-**computer session**: a token for one computer that lasts up to a day. With it the app can:
+**computer session**: a token for one computer that lasts up to a day. Shoal's agent runs on Shoal; with the session the app can:
 
-- **drive Shoal's agent loop** on the computer: start runs, follow their steps, send messages, answer approvals;
-- **use the computer's MCP server** directly, for an agent of your own;
-- **receive the computer's live events**.
+- **follow and answer Shoal's agent** on the computer: start runs, see what it says and sends, answer its
+  questions and approvals;
+- **see what the agent shows the person**, live.
 
 Nothing else in the organization is reachable. The SDK asks your backend for a new session before the current one
 runs out, and again if a session ends early (rotating the computer's MCP key ends them all).
+
+A session doesn't open the computer's MCP server: that's for an agent loop of your own, running on your server.
 
 Your backend makes the session with a server SDK's `computer_session` (see the
 [React Native README](../react-native/README.md) for an example) and passes the JSON on.
@@ -28,21 +30,19 @@ Your backend makes the session with a server SDK's `computer_session` (see the
 ```kotlin
 val pc = ShoalComputer("agent-0042") { ComputerSession.fromJson(myApi.shoalSession()) }
 
-// The agent loop.
+// The agent: what it asks, and your answers.
 val run = pc.agent.run("Book a table for two").waitFor()
+if (run.state == "question") run.reply(null, "Tuesday")   // it asked; one of its choices, if it gave some
 if (run.state == "approval") run.approve()
 val answer = pc.agent.ask("What's on the calendar today?")
 
-// The computer's MCP server, for an agent of your own.
-val mcp = pc.mcp() // url + headers
-
-// Everything that happens on it.
+// What it shows the person, live.
 lifecycleScope.launch {
     pc.events().collect { e -> Log.d("shoal", "${e.type} ${e.data}") }
 }
 ```
 
-A `Run` has `id`, `state`, `answer`, `error`, `approvals`, and `refresh`, `waitFor`, `steps`, `message`, `approve`,
+A `Run` has `id`, `state`, `answer`, `error`, `questions`, `approvals`, and `refresh`, `waitFor`, `steps`, `message`, `reply`, `approve`,
 `deny`, `cancel` and `followUp`. Errors are `ShoalException` with `status`, `code` and `message`.
 
 ## Events only

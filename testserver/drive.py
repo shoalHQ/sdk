@@ -36,12 +36,12 @@ try:
             raise SystemExit("FAIL the client ended before it said ready")
         if line.strip() == "ready":
             break
-    post("/test/publish", [{"type": "mail.received", "data": {"n": 1}}, {"type": "mail.received", "agent_id": "a2", "data": {"n": 99}}])
-    post("/test/publish", [{"type": "agent.event", "data": {"n": 2}}])
+    post("/test/publish", [{"type": "agent.said", "data": {"n": 1}}, {"type": "agent.said", "agent_id": "a2", "data": {"n": 99}}])
+    post("/test/publish", [{"type": "agent.question", "data": {"n": 2}}])
     time.sleep(0.5)
     post("/test/close")
     # Sent while it is away: only the replay can bring it.
-    post("/test/publish?quiet=1", [{"type": "tool.called", "data": {"n": 3}}])
+    post("/test/publish?quiet=1", [{"type": "agent.sent", "data": {"n": 3}}])
     deadline = time.time() + 20
     post_after_reconnect = False
     lines = []
@@ -53,8 +53,8 @@ try:
             lines.append(line)
             if len(lines) == 3 and not post_after_reconnect:
                 post_after_reconnect = True
-                post("/test/publish", [{"type": "files.write", "data": {"n": 4}}])
-    want = ["got mail.received 1", "got agent.event 2", "got tool.called 3", "got files.write 4"]
+                post("/test/publish", [{"type": "agent.answered", "data": {"n": 4}}])
+    want = ["got agent.said 1", "got agent.question 2", "got agent.sent 3", "got agent.answered 4"]
     if lines != want:
         ok = False
         print("FAIL live events:", lines, "wanted", want)

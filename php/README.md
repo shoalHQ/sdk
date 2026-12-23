@@ -35,7 +35,10 @@ $agent->configure([
 
 echo $agent->ask("Summarise today's mail");
 
-$run = $agent->run('Pay the open invoices')->wait();  // stops at "approval" too
+$run = $agent->run('Pay the open invoices')->wait();  // stops at "question" and "approval" too
+if ($run->state === 'question') {
+    $run->reply(null, 'Tuesday');
+}
 if ($run->state === 'approval') {
     $run->approve();
 }

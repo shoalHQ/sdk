@@ -2,12 +2,13 @@
  * Shoal's live events in a React Native (or Expo, or React web) app.
  *
  * An app must never hold a Shoal API key. Your backend gives it either:
- *  - a computer session (shoal.computerSession there): the app can use that one computer — its agent loop
- *    (useAgentRun), its MCP server (computer.mcp()) and its live events (useShoalEvents(computer)); or
+ *  - a computer session (shoal.computerSession there): the app follows and answers that computer's agent
+ *    (useAgentRun) and sees what it shows the person, live (useShoalEvents(computer)); or
  *  - stream links (shoal.streamLink there): live events only, scoped to what you allow.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
+  APP_EVENTS,
   AppComputer,
   connectComputer,
   streamFromLinks,
@@ -18,8 +19,8 @@ import {
   type EventStream,
 } from "@useshoal/sdk";
 
-export { streamFromLinks, connectComputer, AppComputer };
-export type { LinkSource, SessionSource, ComputerSession, ShoalEvent, StreamLink, EventStream, Run, RunEvent } from "@useshoal/sdk";
+export { streamFromLinks, connectComputer, AppComputer, APP_EVENTS };
+export type { LinkSource, SessionSource, ComputerSession, ShoalEvent, StreamLink, EventStream, Run, RunEvent, Question } from "@useshoal/sdk";
 
 export type EventsState = {
   /** The latest events, oldest first, at most `keep` of them. */
@@ -144,26 +145,33 @@ export function useShoalComputer(agentId: string, getSession: SessionSource, opt
 export type AgentRunState = {
   /** The run, refreshed as it moves; null before start(). */
   run: Run | null;
-  /** Its steps as they happen: Kode's kinds (assistant, tool_call, task, state, ...) in data.kind. */
+  /**
+   * What the person should see, as it happens: agent.said, agent.question, agent.needs_approval, agent.sent, then
+   * agent.answered or agent.failed. Never its tool calls.
+   */
   steps: ShoalEvent[];
-  /** True from start() until the run stops or waits on an approval. */
+  /** True from start() until the run stops or waits on the person (a question or an approval). */
   busy: boolean;
   error: unknown;
   start: (input: string) => Promise<void>;
   /** Carries on the conversation from the current run. */
   followUp: (input: string) => Promise<void>;
   message: (text: string) => Promise<void>;
+  /** Answers the question it asked (agent.question): by id, or the only one waiting. */
+  reply: (answer: string, question?: string) => Promise<void>;
   approve: (approval?: string, reason?: string) => Promise<void>;
   deny: (approval?: string, reason?: string) => Promise<void>;
   cancel: () => Promise<void>;
 };
 
 /**
- * Shoal's agent loop on one computer, for a chat screen: start a run, watch its steps live, answer approvals.
+ * Shoal's agent on one computer, for a chat screen: start a run, show what it says and sends, answer its
+ * questions and approvals.
  *
  *     const pc = useShoalComputer("agent-0042", getSession);
- *     const { run, steps, busy, start, approve } = useAgentRun(pc);
- *     // start("Book a table for two"); show steps; when run.state === "approval", approve() or deny()
+ *     const { run, steps, busy, start, reply, approve } = useAgentRun(pc);
+ *     // start("Book a table for two"); render steps; when run.state === "question", reply(answer);
+ *     // when it is "approval", approve() or deny()
  */
 export function useAgentRun(pc: AppComputer): AgentRunState {
   const [run, setRun] = useState<Run | null>(null);
@@ -174,7 +182,7 @@ export function useAgentRun(pc: AppComputer): AgentRunState {
 
   // One live stream of the computer's agent steps, kept to the current run.
   useEffect(() => {
-    const stream = pc.stream({ types: ["agent.event"] });
+    const stream = pc.stream({ types: [...APP_EVENTS] });
     let stopped = false;
     void (async () => {
       try {
@@ -182,11 +190,11 @@ export function useAgentRun(pc: AppComputer): AgentRunState {
           const r = current.current;
           if (stopped || !r || (e.data as { run?: string })?.run !== r.id) continue;
           setSteps((s) => [...s, e]);
-          const kind = (e.data as { kind?: string })?.kind;
-          if (kind === "state" || kind === "approval" || kind === "usage") {
+          // These change the run's state; what it says and sends doesn't.
+          if (e.type !== "agent.said" && e.type !== "agent.sent") {
             await r.refresh().catch(() => undefined);
             setRun(Object.assign(Object.create(Object.getPrototypeOf(r)), r));
-            setBusy(!r.finished && r.state !== "approval");
+            setBusy(!r.finished && r.state !== "approval" && r.state !== "question");
           }
         }
       } catch (e) {
@@ -207,7 +215,7 @@ export function useAgentRun(pc: AppComputer): AgentRunState {
       current.current = r;
       setSteps([]);
       setRun(r);
-      setBusy(!r.finished && r.state !== "approval");
+      setBusy(!r.finished && r.state !== "approval" && r.state !== "question");
     } catch (e) {
       setError(e);
       setBusy(false);
@@ -220,7 +228,7 @@ export function useAgentRun(pc: AppComputer): AgentRunState {
     try {
       await fn(r);
       setRun(Object.assign(Object.create(Object.getPrototypeOf(r)), r));
-      setBusy(!r.finished && r.state !== "approval");
+      setBusy(!r.finished && r.state !== "approval" && r.state !== "question");
     } catch (e) {
       setError(e);
     }
@@ -234,6 +242,7 @@ export function useAgentRun(pc: AppComputer): AgentRunState {
     start: (input) => track(() => pc.agent.run(input)),
     followUp: (input) => track(() => (current.current ? current.current.followUp(input) : pc.agent.run(input))),
     message: (text) => act((r) => r.message(text)),
+    reply: (answer, question) => act((r) => r.reply(question ?? null, answer)),
     approve: (approval, reason) => act((r) => r.approve(approval, reason)),
     deny: (approval, reason) => act((r) => r.deny(approval, reason)),
     cancel: () => act((r) => r.cancel()),

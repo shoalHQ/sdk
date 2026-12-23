@@ -74,3 +74,35 @@ test("failures throw", async () => {
   const run = await pc.agent.getRun("r2");
   await assert.rejects(run.wait({ pollMs: 0 }), RunFailedError);
 });
+
+test("a question stops the wait, and reply answers it", async () => {
+  const states = ["running", "question", "waiting"];
+  const calls = [];
+  const fetch = async (url, init) => {
+    const u = new URL(url);
+    const body = init?.body ? JSON.parse(init.body) : null;
+    calls.push([init?.method ?? "GET", u.pathname, body]);
+    const json = (status, b) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+    if (u.pathname.endsWith("/computers")) return json(200, { id: "cmp_1", agent_id: "a1" });
+    if (u.pathname.endsWith("/runs") && init?.method === "POST") return json(201, { id: "r1", state: "queued" });
+    if (u.pathname.endsWith("/runs/r1/questions/q1"))
+      return ["red", "blue"].includes(body.answer) ? json(200, { id: "r1", state: "running" }) : json(422, { error: { code: "refused", message: "not one of the choices" } });
+    if (u.pathname.endsWith("/runs/r1")) {
+      const st = states.length > 1 ? states.shift() : states[0];
+      return json(200, { id: "r1", state: st, answer: st === "waiting" ? "blue" : null,
+        questions: st === "question" ? [{ id: "q1", question: "Which colour?", choices: ["red", "blue"], expires_at: null }] : [] });
+    }
+    return json(404, { error: { code: "not_found", message: "no route" } });
+  };
+  const shoal = new Shoal({ apiKey: "sk_test", baseUrl: "https://x.test/api/v1", fetch, maxRetries: 0 });
+  const pc = await shoal.computer("a1");
+  const run = await pc.agent.run("Ask me a colour");
+  await run.wait({ pollMs: 0 });
+  assert.equal(run.state, "question");
+  assert.deepEqual(run.questions[0].choices, ["red", "blue"]);
+  await assert.rejects(() => run.reply("q1", "green"), RefusedError);
+  await run.reply(null, "blue");
+  assert.deepEqual(calls.at(-1), ["POST", "/api/v1/computers/a1/runs/r1/questions/q1", { answer: "blue" }]);
+  await run.wait({ pollMs: 0 });
+  assert.equal(run.answer, "blue");
+});

@@ -162,10 +162,21 @@ type Approval struct {
 	ExpiresAt *string `json:"expires_at"`
 }
 
+// Question is a question the agent asked the person and waits on. Answer it with Run.Reply.
+type Question struct {
+	ID        string   `json:"id"`
+	Question  string   `json:"question"`
+	Choices   []string `json:"choices"`
+	ExpiresAt *string  `json:"expires_at"`
+}
+
+// AppEvents are the events meant for a person, as an app shows them. A stream link for an app carries only these.
+var AppEvents = []string{"agent.said", "agent.question", "agent.needs_approval", "agent.answered", "agent.failed", "agent.sent"}
+
 // Run is one run of the agent.
 type Run struct {
 	ID            string           `json:"id"`
-	State         string           `json:"state"` // queued, running, approval, waiting (answered), failed or cancelled
+	State         string           `json:"state"` // queued, running, approval, question, waiting (answered), failed or cancelled
 	Answer        *string          `json:"answer"`
 	Error         *string          `json:"error"`
 	Origin        *string          `json:"origin"`
@@ -174,6 +185,7 @@ type Run struct {
 	UpdatedAt     *string          `json:"updated_at"`
 	Usage         map[string]int64 `json:"usage"`
 	Approvals     []Approval       `json:"approvals"`
+	Questions     []Question       `json:"questions"`
 	Helpers       []map[string]any `json:"helpers"`
 
 	a *Agent
@@ -223,6 +235,9 @@ func (a *Agent) Ask(ctx context.Context, input string) (string, error) {
 	if r.State == "approval" {
 		return "", &Error{Status: 409, Code: "approval", Message: fmt.Sprintf("run %s is waiting for an approval", r.ID)}
 	}
+	if r.State == "question" {
+		return "", &Error{Status: 409, Code: "question", Message: fmt.Sprintf("run %s asked a question and waits for the answer", r.ID)}
+	}
 	return r.Text(), nil
 }
 
@@ -266,13 +281,14 @@ func (e *RunFailedError) Error() string {
 	return fmt.Sprintf("shoal: run %s %s: %s", e.Run.ID, e.Run.State, why)
 }
 
-// Wait polls until the run stops, or stops for an approval (State "approval"). Bound it with ctx. It returns a
+// Wait polls until the run stops, or stops for a person: an approval (State "approval") or a question (State
+// "question"). Bound it with ctx. It returns a
 // *RunFailedError if the run failed or was cancelled.
 func (r *Run) Wait(ctx context.Context, poll time.Duration) error {
 	if poll <= 0 {
 		poll = 2 * time.Second
 	}
-	for !r.Finished() && r.State != "approval" {
+	for !r.Finished() && r.State != "approval" && r.State != "question" {
 		if err := sleepCtx(ctx, poll); err != nil {
 			return err
 		}
@@ -333,6 +349,18 @@ func (r *Run) Message(ctx context.Context, text string) error {
 // Cancel stops the run.
 func (r *Run) Cancel(ctx context.Context) error {
 	return r.a.c.do(ctx, request{method: "POST", path: r.path() + "/cancel"}, r)
+}
+
+// Reply answers a question the agent asked (agent.question): by its id, or the only one waiting when id is "".
+// When it gave choices, the answer must be one of them. The run carries on from where it waited.
+func (r *Run) Reply(ctx context.Context, id, answer string) error {
+	if id == "" {
+		if len(r.Questions) != 1 {
+			return &Error{Code: "question", Message: fmt.Sprintf("run %s has %d questions waiting; pass the id of one", r.ID, len(r.Questions))}
+		}
+		id = r.Questions[0].ID
+	}
+	return r.a.c.do(ctx, request{method: "POST", path: r.path() + "/questions/" + seg(id), body: map[string]string{"answer": answer}}, r)
 }
 
 // Approve approves a waiting step: by id, or the only one waiting when id is "".

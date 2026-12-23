@@ -18,7 +18,7 @@ public final class Run {
     }
 
     public String id() { return d.str("id"); }
-    /** queued, running, approval, waiting (answered), failed or cancelled. */
+    /** queued, running, approval, question, waiting (answered), failed or cancelled. */
     public String state() { return d.str("state"); }
     public String answer() { return d.str("answer"); }
     public String error() { return d.str("error"); }
@@ -26,6 +26,8 @@ public final class Run {
     public Map<String, Object> usage() { return d.map("usage"); }
     /** Steps waiting on a person: each { id, tool, action, args, expires_at }. */
     public List<Map<String, Object>> approvals() { return d.list("approvals"); }
+    /** Questions the agent asked the person and waits on: each { id, question, choices, expires_at }. */
+    public List<Map<String, Object>> questions() { return d.list("questions"); }
     public List<Map<String, Object>> helpers() { return d.list("helpers"); }
     public Map<String, Object> raw() { return d.m; }
 
@@ -44,12 +46,12 @@ public final class Run {
     }
 
     /**
-     * Waits until the run stops, or stops for an approval (state "approval"). Throws RunFailed if it failed or was
-     * cancelled, RunTimeout after the timeout.
+     * Waits until the run stops, or stops for a person: an approval (state "approval") or a question (state
+     * "question"). Throws RunFailed if it failed or was cancelled, RunTimeout after the timeout.
      */
     public Run waitFor(Duration timeout, Duration poll) {
         long deadline = System.nanoTime() + timeout.toNanos();
-        while (!finished() && !"approval".equals(state())) {
+        while (!finished() && !"approval".equals(state()) && !"question".equals(state())) {
             if (System.nanoTime() >= deadline) throw new ShoalException.RunTimeout(this);
             try {
                 Thread.sleep(poll.toMillis());
@@ -96,6 +98,21 @@ public final class Run {
 
     public Run cancel() {
         return load(agent.t.request("POST", path() + "/cancel", null, null, null));
+    }
+
+    /**
+     * Answers a question the agent asked (agent.question): by its id, or the only one waiting when it is null. When
+     * it gave choices, the answer must be one of them. The run carries on from where it waited.
+     */
+    public Run reply(String question, String answer) {
+        String id = question;
+        if (id == null) {
+            List<Map<String, Object>> waiting = questions();
+            if (waiting.size() != 1)
+                throw new ShoalException("Run " + id() + " has " + waiting.size() + " questions waiting; pass the id of one.");
+            id = String.valueOf(waiting.get(0).get("id"));
+        }
+        return load(agent.t.request("POST", path() + "/questions/" + Transport.enc(id), Map.of("answer", answer), null, null));
     }
 
     /** Approves a waiting step: by id, or the only one waiting when id is null. */

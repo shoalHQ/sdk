@@ -121,6 +121,33 @@ public final class ShoalTest {
             run.follow(steps::add);
             check(steps.size() == 1 && "hi".equals(((Map<?, ?>) steps.get(0)).get("text")), "follow steps");
         }
+        // A question stops the wait; reply answers it
+        {
+            List<Call> calls = new ArrayList<>();
+            LinkedList<String> states = new LinkedList<>(List.of("running", "question", "waiting"));
+            Shoal s = serve(Map.of(
+                    "POST /computers", fixed(200, PC),
+                    "POST /computers/a1/runs", fixed(201, Map.of("id", "r1", "state", "queued")),
+                    "GET /computers/a1/runs/r1", (c, all) -> {
+                        String st = states.size() > 1 ? states.removeFirst() : states.getFirst();
+                        Map<String, Object> run = new java.util.HashMap<>(Map.of("id", "r1", "state", st));
+                        if (st.equals("question")) run.put("questions", List.of(Map.of("id", "q1", "question", "Which colour?", "choices", List.of("red", "blue"))));
+                        if (st.equals("waiting")) run.put("answer", "blue");
+                        return new Answer(200, run);
+                    },
+                    "POST /computers/a1/runs/r1/questions/q1", (c, all) -> List.of("red", "blue").contains(((Map<?, ?>) c.body()).get("answer"))
+                            ? new Answer(200, Map.of("id", "r1", "state", "running"))
+                            : new Answer(422, Map.of("error", Map.of("code", "refused", "message", "not one of the choices")))), calls);
+            Run run = s.computer("a1").agent().run("Ask me a colour");
+            run.waitFor(Duration.ofSeconds(5), Duration.ofMillis(1));
+            check("question".equals(run.state()), "stops for a question");
+            check(List.of("red", "blue").equals(run.questions().get(0).get("choices")), "choices");
+            throwsLike(ShoalException.Refused.class, () -> run.reply("q1", "green"), "answer outside the choices");
+            run.reply(null, "blue");
+            check(calls.get(calls.size() - 1).path().equals("/computers/a1/runs/r1/questions/q1"), "reply path");
+            run.waitFor(Duration.ofSeconds(5), Duration.ofMillis(1));
+            check("blue".equals(run.answer()), "answer after reply");
+        }
         // Refusal and failed run
         {
             List<Call> calls = new ArrayList<>();

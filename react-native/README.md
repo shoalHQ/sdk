@@ -6,17 +6,19 @@ Live events from your agents' computers in a React Native or Expo app (React on 
 npm install @useshoal/react-native @useshoal/sdk
 ```
 
-## Two ways to use a computer, no key in the app
+## Follow Shoal's agent, no key in the app
 
 A Shoal API key opens your whole organization, so it stays on your server. Your backend gives the app a
-**computer session**: a token for one computer that lasts up to a day. With it the app can:
+**computer session**: a token for one computer that lasts up to a day. Shoal's agent runs on Shoal; with the session the app can:
 
-- **drive Shoal's agent loop** on the computer: start runs, follow their steps, send messages, answer approvals;
-- **use the computer's MCP server** directly, for an agent of your own;
-- **receive the computer's live events**.
+- **follow and answer Shoal's agent** on the computer: start runs, see what it says and sends, answer its
+  questions and approvals;
+- **see what the agent shows the person**, live.
 
 Nothing else in the organization is reachable. The SDK asks your backend for a new session before the current one
 runs out, and again if a session ends early (rotating the computer's MCP key ends them all).
+
+A session doesn't open the computer's MCP server: that's for an agent loop of your own, running on your server.
 
 On your server (any server SDK; Node shown), give the signed-in user a session for their computer only:
 
@@ -41,23 +43,23 @@ function Chat({ agentId, token }: { agentId: string; token: string }) {
     return r.json();
   });
 
-  // The agent loop.
-  const { run, steps, busy, start, approve, deny } = useAgentRun(pc);
+  // The agent: what it says, asks and sends, and your answers.
+  const { run, steps, busy, start, reply, approve, deny } = useAgentRun(pc);
 
   // Everything that happens on the computer.
   const { events, connected } = useShoalEvents(pc);
 
-  // start("Book a table for two"); render steps; when run?.state === "approval", show approve() / deny().
+  // start("Book a table for two"); render steps;
+  // when run?.state === "question", show run.questions[0] and reply(answer);
+  // when it is "approval", show approve() / deny().
 }
 ```
 
-- `useAgentRun(pc)` returns `{ run, steps, busy, error, start, followUp, message, approve, deny, cancel }`. `steps` are
-  the run's `agent.event` steps as they happen, with Kode's `kind` (assistant, tool_call, task, state, ...) in `data`.
+- `useAgentRun(pc)` returns `{ run, steps, busy, error, start, followUp, message, reply, approve, deny, cancel }`.
+  `steps` are what the person should see, as it happens: `agent.said`, `agent.question`, `agent.needs_approval`,
+  `agent.sent`, then `agent.answered` or `agent.failed`. Never its tool calls.
 - `useShoalEvents(pc, { keep, enabled })` returns `{ events, last, connected, error }`.
-- `await pc.mcp()` returns `{ url, headers }` for an MCP client of your own. The header carries the current session,
-  so ask again when it nears its end.
-- Outside React: `connectComputer(agentId, getSession)` from `@useshoal/sdk`, with `pc.agent.run()`, `pc.mcp()` and
-  `pc.stream()`.
+- Outside React: `connectComputer(agentId, getSession)` from `@useshoal/sdk`, with `pc.agent.run()` and `pc.stream()`.
 
 ### Events only
 

@@ -91,3 +91,29 @@ async def test_failures_raise():
     with pytest.raises(RunFailedError, match="model key rejected"):
         await run.wait(poll=0)
     await shoal.close()
+
+
+async def test_question_and_reply():
+    states = iter(["running", "question", "waiting"])
+
+    def get_run(b, r):
+        st = next(states)
+        return 200, {"id": "r1", "state": st, "answer": "blue" if st == "waiting" else None,
+                     "questions": [{"id": "q1", "question": "Which colour?", "choices": ["red", "blue"], "expires_at": None}] if st == "question" else []}
+
+    shoal, pc, calls = await make({
+        ("POST", "/computers/a1/runs"): (201, {"id": "r1", "state": "queued"}),
+        ("GET", "/computers/a1/runs/r1"): get_run,
+        ("POST", "/computers/a1/runs/r1/questions/q1"): lambda b, r: (200, {"id": "r1", "state": "running"}) if b["answer"] in ("red", "blue")
+        else (422, {"error": {"code": "refused", "message": "not one of the choices"}}),
+    })
+    run = await pc.agent.run("Ask me a colour")
+    await run.wait(poll=0)
+    assert run.state == "question" and run.questions[0].choices == ["red", "blue"]
+    with pytest.raises(RefusedError):
+        await run.reply("q1", "green")
+    await run.reply(None, "blue")
+    assert calls[-1][1] == "/api/v1/computers/a1/runs/r1/questions/q1" and calls[-1][3] == {"answer": "blue"}
+    await run.wait(poll=0)
+    assert run.answer == "blue"
+    await shoal.close()

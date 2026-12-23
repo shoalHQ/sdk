@@ -26,12 +26,4 @@ final class ComputerSessionTests: XCTestCase {
         XCTAssertGreaterThan(s.expiresAt.timeIntervalSince1970, 1_798_000_000)
     }
 
-    func testMcpCarriesTheSession() async throws {
-        let pc = ShoalComputer(agentId: "a1", baseURL: "https://x/api/v1") {
-            ComputerSession(token: "cs_1", expiresAt: Date().addingTimeInterval(3600), agentId: "a1", mcpUrl: nil)
-        }
-        let mcp = try await pc.mcp()
-        XCTAssertEqual(mcp.url.absoluteString, "https://x/api/v1/computers/a1/mcp")
-        XCTAssertEqual(mcp.headers["Authorization"], "Bearer cs_1")
-    }
 }

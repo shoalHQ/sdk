@@ -17,6 +17,10 @@ import java.util.Map;
  * approval_timeout_secs, helpers, skills.
  */
 public final class Agent {
+    /** The events meant for a person, as an app shows them. A stream link for an app carries only these. */
+    public static final List<String> APP_EVENTS =
+            List.of("agent.said", "agent.question", "agent.needs_approval", "agent.answered", "agent.failed", "agent.sent");
+
     final Transport t;
     final String path;
     final String runsPath;
@@ -79,6 +83,7 @@ public final class Agent {
     public String ask(String input, Duration timeout) {
         Run r = run(input).waitFor(timeout, Duration.ofSeconds(2));
         if ("approval".equals(r.state())) throw new ShoalException("Run " + r.id() + " is waiting for an approval", 0, "approval", null);
+        if ("question".equals(r.state())) throw new ShoalException("Run " + r.id() + " asked a question and waits for the answer", 0, "question", null);
         return r.answer() == null ? "" : r.answer();
     }
 

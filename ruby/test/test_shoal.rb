@@ -82,6 +82,36 @@ class ShoalTest < Minitest::Test
     assert_equal "hi", run.events(follow: false).first["text"]
   end
 
+  def test_question_and_reply
+    states = %w[running question waiting]
+    c, t = client(
+      "POST /computers/a1/runs" => [201, { "id" => "r1", "state" => "queued" }],
+      "GET /computers/a1/runs/r1" => lambda { |_call|
+        st = states.length > 1 ? states.shift : states.first
+        run = { "id" => "r1", "state" => st }
+        run["questions"] = [{ "id" => "q1", "question" => "Which colour?", "choices" => %w[red blue] }] if st == "question"
+        run["answer"] = "blue" if st == "waiting"
+        [200, run]
+      },
+      "POST /computers/a1/runs/r1/questions/q1" => lambda { |call|
+        if %w[red blue].include?(call[:body][:answer] || call[:body]["answer"])
+          [200, { "id" => "r1", "state" => "running" }]
+        else
+          [422, { "error" => { "code" => "refused", "message" => "not one of the choices" } }]
+        end
+      }
+    )
+    run = c.computer("a1").agent.run("Ask me a colour")
+    run.wait(poll: 0)
+    assert_equal "question", run.state
+    assert_equal %w[red blue], run.questions[0]["choices"]
+    assert_raises(Shoal::RefusedError) { run.reply("q1", "green") }
+    run.reply(nil, "blue")
+    assert_equal "/computers/a1/runs/r1/questions/q1", t.calls.last[:path]
+    run.wait(poll: 0)
+    assert_equal "blue", run.answer
+  end
+
   def test_refusal_and_failed_run
     c, = client("POST /computers/a1/runs" => [422, { "error" => { "code" => "refused", "message" => "agent is off" } }],
                 "GET /computers/a1/runs/r2" => [200, { "id" => "r2", "state" => "failed", "error" => "model key rejected" }])

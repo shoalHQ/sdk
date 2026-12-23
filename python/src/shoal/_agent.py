@@ -78,11 +78,32 @@ class Approval:
 
 
 @dataclass
+class Question:
+    """A question the agent asked the person and waits on. Answer it with `run.reply(question.id, answer)`."""
+
+    id: str
+    question: str
+    choices: Optional[List[str]]
+    expires_at: Optional[str]
+
+
+# The events meant for a person, as an app shows them. A stream link for an app carries only these.
+APP_EVENTS = [
+    "agent.said",
+    "agent.question",
+    "agent.needs_approval",
+    "agent.answered",
+    "agent.failed",
+    "agent.sent",
+]
+
+
+@dataclass
 class Run:
     """One run of the computer's agent. Get one with `await pc.agent.run(...)`."""
 
     id: str
-    state: str  # queued, running, approval, waiting (answered), failed or cancelled
+    state: str  # queued, running, approval, question, waiting (answered), failed or cancelled
     answer: Optional[str] = None
     error: Optional[str] = None
     origin: Optional[str] = None
@@ -91,6 +112,7 @@ class Run:
     updated_at: Optional[str] = None
     usage: Dict[str, int] = field(default_factory=dict)
     approvals: List[Approval] = field(default_factory=list)
+    questions: List[Question] = field(default_factory=list)
     helpers: List[Dict[str, Any]] = field(default_factory=list)
     _agent: "Agent" = field(repr=False, compare=False, default=None)  # type: ignore[assignment]
 
@@ -98,6 +120,7 @@ class Run:
     def _from(cls, agent: "Agent", d: Dict[str, Any]) -> "Run":
         known = {k: d.get(k) for k in cls.__dataclass_fields__ if not k.startswith("_") and k in d}
         known["approvals"] = [Approval(**a) for a in d.get("approvals") or []]
+        known["questions"] = [Question(**q) for q in d.get("questions") or []]
         known["usage"] = d.get("usage") or {}
         known["helpers"] = d.get("helpers") or []
         return cls(**known, _agent=agent)
@@ -122,11 +145,12 @@ class Run:
 
     async def wait(self, *, timeout: Optional[float] = 600, poll: float = 2.0, raise_on_failure: bool = True) -> "Run":
         """
-        Wait until the run stops, or stops for an approval. Returns the run; read `run.answer`.
+        Wait until the run stops, or stops for a person: an approval or a question. Returns the run; read
+        `run.answer`, or `run.approvals` and `run.questions` when it waits on someone.
         Raises RunFailedError if it failed or was cancelled, RunTimeoutError after `timeout` seconds.
         """
         deadline = None if timeout is None else time.monotonic() + timeout
-        while not self.finished and self.state != "approval":
+        while not self.finished and self.state not in ("approval", "question"):
             if deadline is not None and time.monotonic() >= deadline:
                 raise RunTimeoutError(self)
             await asyncio.sleep(poll)
@@ -159,6 +183,19 @@ class Run:
 
     async def cancel(self) -> "Run":
         return self._load(await self._agent._t.request("POST", f"{self._path}/cancel"))
+
+    async def reply(self, question: Optional[str], answer: str) -> "Run":
+        """
+        Answer a question the agent asked (agent.question): by its id, or the only one waiting when it is None.
+        When it gave choices, the answer must be one of them. The run carries on from where it waited.
+        """
+        if question is None:
+            if len(self.questions) != 1:
+                raise ShoalError(f"Run {self.id} has {len(self.questions)} questions waiting; pass the id of one.")
+            question = self.questions[0].id
+        return self._load(
+            await self._agent._t.request("POST", f"{self._path}/questions/{quote(question, safe='')}", json={"answer": answer})
+        )
 
     async def approve(self, approval: Optional[str] = None, *, reason: Optional[str] = None) -> "Run":
         """Approve a waiting step: by id, or the only one waiting."""
@@ -242,6 +279,8 @@ class Agent:
         run = await (await self.run(input)).wait(timeout=timeout)
         if run.state == "approval":
             raise ShoalError(f"Run {run.id} is waiting for an approval: {', '.join(a.tool or a.id for a in run.approvals)}", code="approval")
+        if run.state == "question":
+            raise ShoalError(f"Run {run.id} asked: {run.questions[0].question if run.questions else 'a question'}", code="question")
         return run.answer or ""
 
     async def runs(self, *, limit: int = 20) -> List[Run]:

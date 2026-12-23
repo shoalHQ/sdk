@@ -183,3 +183,56 @@ func TestVerifyCallback(t *testing.T) {
 		}
 	}
 }
+
+func TestQuestionAndReply(t *testing.T) {
+	states := []string{"running", "question", "waiting"}
+	c, calls := stub(t, map[string]func(map[string]any, *http.Request) (int, any){
+		"POST /computers":         fixed(200, pcJSON),
+		"POST /computers/a1/runs": fixed(201, map[string]any{"id": "r1", "state": "queued"}),
+		"GET /computers/a1/runs/r1": func(map[string]any, *http.Request) (int, any) {
+			st := states[0]
+			if len(states) > 1 {
+				states = states[1:]
+			}
+			out := map[string]any{"id": "r1", "state": st}
+			if st == "question" {
+				out["questions"] = []any{map[string]any{"id": "q1", "question": "Which colour?", "choices": []string{"red", "blue"}}}
+			}
+			if st == "waiting" {
+				out["answer"] = "blue"
+			}
+			return 200, out
+		},
+		"POST /computers/a1/runs/r1/questions/q1": func(b map[string]any, _ *http.Request) (int, any) {
+			if b["answer"] != "red" && b["answer"] != "blue" {
+				return 422, map[string]any{"error": map[string]any{"code": "refused", "message": "not one of the choices"}}
+			}
+			return 200, map[string]any{"id": "r1", "state": "running"}
+		},
+	})
+	ctx := context.Background()
+	pc, err := c.Computer(ctx, "a1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := pc.Agent().Run(ctx, "Ask me a colour", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Wait(ctx, time.Millisecond); err != nil || run.State != "question" || run.Questions[0].Choices[1] != "blue" {
+		t.Fatalf("wait: %v %s %+v", err, run.State, run.Questions)
+	}
+	if err := run.Reply(ctx, "q1", "green"); !errors.Is(err, ErrRefused) {
+		t.Fatalf("green: %v", err)
+	}
+	if err := run.Reply(ctx, "", "blue"); err != nil {
+		t.Fatal(err)
+	}
+	last := (*calls)[len(*calls)-1]
+	if last.Path != "/computers/a1/runs/r1/questions/q1" || last.Body["answer"] != "blue" {
+		t.Fatalf("reply call %+v", last)
+	}
+	if err := run.Wait(ctx, time.Millisecond); err != nil || run.Text() != "blue" {
+		t.Fatalf("answer %q %v", run.Text(), err)
+	}
+}

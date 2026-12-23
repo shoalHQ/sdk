@@ -500,7 +500,19 @@ export type AgentSettings = {
 export type AgentInfo = { enabled: boolean; settings: AgentSettings | null; mcp_servers: RemoteMCPServerStatus[] };
 
 export type Approval = { id: string; tool: string | null; action: string | null; args: unknown; expires_at: string | null };
-export type RunState = "queued" | "running" | "approval" | "waiting" | "failed" | "cancelled" | (string & {});
+/** A question the agent asked the person and waits on. Answer it with run.reply(question.id, answer). */
+export type Question = { id: string; question: string; choices: string[] | null; expires_at: string | null };
+export type RunState = "queued" | "running" | "approval" | "question" | "waiting" | "failed" | "cancelled" | (string & {});
+
+/** The events meant for a person, as an app shows them. A stream link for an app carries only these. */
+export const APP_EVENTS = [
+  "agent.said",
+  "agent.question",
+  "agent.needs_approval",
+  "agent.answered",
+  "agent.failed",
+  "agent.sent",
+] as const;
 export type RunData = {
   id: string;
   /** "waiting" means it answered and can be continued. */
@@ -513,6 +525,7 @@ export type RunData = {
   updated_at: string | null;
   usage: { model_calls?: number; input_tokens?: number; output_tokens?: number; work_secs?: number };
   approvals: Approval[];
+  questions: Question[];
   helpers: { id: string; type: string | null; task: string | null; state: string | null; result: string | null; error: string | null }[];
 };
 /** One step of a run: input, assistant text, a tool call or result, an approval or a state change. */
@@ -544,6 +557,7 @@ export class Run implements RunData {
   updated_at: string | null = null;
   usage: RunData["usage"] = {};
   approvals: Approval[] = [];
+  questions: Question[] = [];
   helpers: RunData["helpers"] = [];
 
   constructor(
@@ -554,7 +568,7 @@ export class Run implements RunData {
     this.load(data);
   }
   private load(d: Partial<RunData>) {
-    Object.assign(this, { ...d, approvals: d.approvals ?? [], helpers: d.helpers ?? [], usage: d.usage ?? {} });
+    Object.assign(this, { ...d, approvals: d.approvals ?? [], questions: d.questions ?? [], helpers: d.helpers ?? [], usage: d.usage ?? {} });
     return this;
   }
   private get path() {
@@ -570,13 +584,14 @@ export class Run implements RunData {
     return this.load(await this.t.request<RunData>("GET", this.path));
   }
   /**
-   * Wait until the run stops, or stops for an approval. Read `run.answer`.
+   * Wait until the run stops, or stops for a person: an approval or a question. Read `run.answer`, or
+   * `run.approvals` and `run.questions` when it waits on someone.
    * Throws RunFailedError if it failed or was cancelled, RunTimeoutError after `timeoutMs`.
    */
   async wait(opts: { timeoutMs?: number; pollMs?: number; throwOnFailure?: boolean } = {}) {
     const { timeoutMs = 600_000, pollMs = 2000, throwOnFailure = true } = opts;
     const deadline = Date.now() + timeoutMs;
-    while (!this.finished && this.state !== "approval") {
+    while (!this.finished && this.state !== "approval" && this.state !== "question") {
       if (Date.now() >= deadline) throw new RunTimeoutError(this);
       await sleep(pollMs);
       await this.refresh();
@@ -607,6 +622,19 @@ export class Run implements RunData {
   }
   async cancel() {
     return this.load(await this.t.request<RunData>("POST", `${this.path}/cancel`));
+  }
+  /**
+   * Answer a question the agent asked (agent.question): by its id, or the only one waiting when it is null. When it
+   * gave choices, the answer must be one of them. The run carries on from where it waited.
+   */
+  async reply(question: string | null | undefined, answer: string) {
+    let id = question;
+    if (!id) {
+      if (this.questions.length !== 1)
+        throw new ShoalError(`Run ${this.id} has ${this.questions.length} questions waiting; pass the id of one.`);
+      id = this.questions[0].id;
+    }
+    return this.load(await this.t.request<RunData>("POST", `${this.path}/questions/${seg(id)}`, { body: { answer } }));
   }
   /** Approve a waiting step: by id, or the only one waiting. */
   approve(approval?: string, reason?: string) {
@@ -711,6 +739,8 @@ export class Agent {
         undefined,
         "approval",
       );
+    if (run.state === "question")
+      throw new ShoalError(`Run ${run.id} asked: ${run.questions[0]?.question ?? "a question"}`, undefined, "question");
     return run.answer ?? "";
   }
   /** The latest runs, newest first. */
@@ -969,7 +999,6 @@ export type SessionSource = () => Promise<ComputerSession>;
 class SessionTransport extends Transport {
   private expires = 0;
   private pending: Promise<void> | null = null;
-  mcpUrl: string | null = null;
 
   constructor(
     private getSession: SessionSource,
@@ -986,7 +1015,6 @@ class SessionTransport extends Transport {
       try {
         const s = await this.getSession();
         this.apiKey = s.token;
-        this.mcpUrl = s.mcp_url;
         this.expires = Date.parse(s.expires_at) || Date.now() + 300_000;
       } finally {
         this.pending = null;
@@ -1009,12 +1037,13 @@ class SessionTransport extends Transport {
 }
 
 /**
- * One computer in an app or browser, with a session your backend makes, so no API key ships in the app. It can
- * use the computer two ways, and see what happens on it:
+ * Shoal's agent on one computer, in an app or browser, with a session your backend makes, so no API key ships in
+ * the app. The agent runs on Shoal; the app follows it and answers it:
  *
- *  - agent: Shoal's agent loop on the computer: run, ask, follow steps, send messages, answer approvals.
- *  - mcp(): the computer's MCP server, for an agent of your own.
- *  - stream(): the computer's live events.
+ *  - agent: start runs, follow them, send messages, answer its questions and approvals.
+ *  - stream(): what the person should see, live (APP_EVENTS).
+ *
+ * A session doesn't open the computer's MCP server: that is for an agent loop of your own, on your server.
  *
  *     const pc = connectComputer("agent-0042", () => fetch("/my-backend/shoal-session").then((r) => r.json()));
  *     const run = await pc.agent.run("Summarise today's mail");
@@ -1040,19 +1069,9 @@ export class AppComputer {
     return this.t.request<ComputerData>("GET", `/computers/${encodeURIComponent(this.agentId)}`);
   }
 
-  /**
-   * The computer's MCP server for an agent of your own: { url, headers }. The header carries the current session,
-   * so call this again when it nears its end (or use the session's expiry to know when).
-   */
-  async mcp(): Promise<McpServer> {
-    await this.t.renew();
-    const url = this.t.mcpUrl ?? `${this.t.base}/computers/${encodeURIComponent(this.agentId)}/mcp`;
-    return { url, headers: { Authorization: `Bearer ${this.t.apiKey}` }, transport: "streamable_http" };
-  }
-
-  /** The computer's live events, over a WebSocket kept open and reconnected. */
+  /** What the person should see on this computer, live, over a WebSocket kept open and reconnected. */
   stream(opts: Omit<StreamOptions, "agentId"> = {}) {
-    return new EventStream(this.t, { ...opts, agentId: this.agentId });
+    return new EventStream(this.t, { types: [...APP_EVENTS], ...opts, agentId: this.agentId });
   }
 }
 

@@ -59,6 +59,8 @@ class ShoalComputerTest {
         server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"r1","state":"queued"}"""))
         server.enqueue(MockResponse().setBody("""{"id":"r1","state":"approval","approvals":[{"id":"ap1"}]}"""))
         server.enqueue(MockResponse().setBody("""{"id":"r1","state":"running"}"""))
+        server.enqueue(MockResponse().setBody("""{"id":"r1","state":"question","questions":[{"id":"q1","question":"Which colour?","choices":["red","blue"]}]}"""))
+        server.enqueue(MockResponse().setBody("""{"id":"r1","state":"running"}"""))
         server.enqueue(MockResponse().setBody("""{"id":"r1","state":"waiting","answer":"ok"}"""))
         server.start()
         var sessions = 0
@@ -72,11 +74,14 @@ class ShoalComputerTest {
         assertEquals("approval", run.state)
         run.approve()
         run.waitFor(pollMs = 1)
+        assertEquals("question", run.state)
+        assertEquals("blue", run.questions.single().getJSONArray("choices").getString(1))
+        run.reply(null, "blue")
+        run.waitFor(pollMs = 1)
         assertEquals("ok", run.answer)
         server.takeRequest()
         assertEquals("Bearer cs_2", server.takeRequest().getHeader("Authorization"))
         assertEquals("/api/v1/computers/a1/runs/r1", server.takeRequest().path)
-        assertEquals("Bearer cs_2", pc.mcp().headers["Authorization"])
         server.shutdown()
     }
 }

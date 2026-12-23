@@ -38,7 +38,10 @@ agent.configure(json!({ "provider": "openai", "model": "gpt-5", "wake_on": ["mai
 let answer = agent.ask("Summarise today's mail").await?;
 
 let mut run = agent.run("Pay the open invoices").await?;
-run.wait(Duration::from_secs(600), Duration::from_secs(2)).await?;   // stops at "approval" too
+run.wait(Duration::from_secs(600), Duration::from_secs(2)).await?;   // stops at "question" and "approval" too
+if run.state() == "question" {
+    run.reply(None, "Tuesday").await?;
+}
 if run.state() == "approval" {
     run.approve(None, None).await?;
 }

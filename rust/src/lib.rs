@@ -15,6 +15,9 @@ mod error;
 mod stream;
 
 pub use agent::{Agent, Run};
+
+/// The events meant for a person, as an app shows them. A stream link for an app carries only these.
+pub const APP_EVENTS: [&str; 6] = ["agent.said", "agent.question", "agent.needs_approval", "agent.answered", "agent.failed", "agent.sent"];
 pub use callbacks::verify_callback;
 pub use client::{Builder, DEFAULT_BASE_URL, VERSION};
 pub use error::{Error, ErrorKind, Result};

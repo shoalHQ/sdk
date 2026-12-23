@@ -15,6 +15,9 @@ namespace Shoal;
  */
 class Agent
 {
+    /** The events meant for a person, as an app shows them. A stream link for an app carries only these. */
+    public const APP_EVENTS = ['agent.said', 'agent.question', 'agent.needs_approval', 'agent.answered', 'agent.failed', 'agent.sent'];
+
     private readonly string $path;
     public readonly string $runsPath;
 
@@ -85,6 +88,9 @@ class Agent
         if ($run->state === 'approval') {
             throw new ShoalException("Run {$run->id} is waiting for an approval", 0, 'approval');
         }
+        if ($run->state === 'question') {
+            throw new ShoalException("Run {$run->id} asked a question and waits for the answer", 0, 'question');
+        }
         return (string) $run->answer;
     }
 
@@ -105,10 +111,11 @@ class Agent
  * One run of the computer's agent.
  *
  * @property-read string $id
- * @property-read string $state     queued, running, approval, waiting (answered), failed or cancelled
+ * @property-read string $state     queued, running, approval, question, waiting (answered), failed or cancelled
  * @property-read ?string $answer
  * @property-read ?string $error
  * @property-read array $approvals  steps waiting on a person: each ['id', 'tool', 'action', 'args', 'expires_at']
+ * @property-read array $questions  questions it asked the person and waits on: each ['id', 'question', 'choices', 'expires_at']
  * @property-read array $helpers
  * @property-read ?array $usage
  * @property-read string $created_at
@@ -125,7 +132,7 @@ class Run
 
     public function __get(string $name): mixed
     {
-        return $this->data[$name] ?? ($name === 'approvals' || $name === 'helpers' ? [] : null);
+        return $this->data[$name] ?? (in_array($name, ['approvals', 'questions', 'helpers'], true) ? [] : null);
     }
 
     public function toArray(): array
@@ -156,13 +163,13 @@ class Run
     }
 
     /**
-     * Waits until the run stops, or stops for an approval (state "approval"). Throws RunFailedError if it failed
-     * or was cancelled, RunTimeoutError after $timeout seconds.
+     * Waits until the run stops, or stops for a person: an approval (state "approval") or a question (state
+     * "question"). Throws RunFailedError if it failed or was cancelled, RunTimeoutError after $timeout seconds.
      */
     public function wait(float $timeout = 600, float $poll = 2.0): static
     {
         $deadline = microtime(true) + $timeout;
-        while (!$this->finished() && $this->state !== 'approval') {
+        while (!$this->finished() && $this->state !== 'approval' && $this->state !== 'question') {
             if (microtime(true) >= $deadline) {
                 throw new RunTimeoutError($this);
             }
@@ -210,6 +217,22 @@ class Run
     public function cancel(): static
     {
         return $this->load($this->agent->t->request('POST', $this->path() . '/cancel'));
+    }
+
+    /**
+     * Answers a question the agent asked (agent.question): by its id, or the only one waiting when it is null. When
+     * it gave choices, the answer must be one of them. The run carries on from where it waited.
+     */
+    public function reply(?string $question, string $answer): static
+    {
+        if ($question === null) {
+            $waiting = $this->questions;
+            if (count($waiting) !== 1) {
+                throw new ShoalException("Run {$this->id} has " . count($waiting) . ' questions waiting; pass the id of one.');
+            }
+            $question = (string) $waiting[0]['id'];
+        }
+        return $this->load($this->agent->t->request('POST', $this->path() . '/questions/' . rawurlencode($question), ['answer' => $answer]));
     }
 
     /** Approves a waiting step: by id, or the only one waiting when $approval is null. */

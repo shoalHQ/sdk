@@ -43,7 +43,8 @@ agent.configure(Map.of(
 String answer = agent.ask("Summarise today's mail");
 
 Run run = agent.run("Pay the open invoices");
-run.waitFor();                                       // stops at "approval" too
+run.waitFor();                                       // stops at "question" and "approval" too
+if ("question".equals(run.state())) run.reply(null, "Tuesday");
 if ("approval".equals(run.state())) run.approve();
 run.follow(step -> System.out.println(step.get("kind") + ": " + step.get("text")));
 ```

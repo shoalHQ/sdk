@@ -71,6 +71,15 @@ async fn computers_agent_runs() {
             }
             ("POST", "/computers/a1/runs/r1/approvals/ap1") => (200, json!({ "id": "r1", "state": "running" })),
             ("POST", "/computers/a1/runs/r2") => (200, json!({})),
+            ("POST", "/computers/a1/runs/r3") => (201, json!({ "id": "r3", "state": "queued" })),
+            ("POST", "/computers/a1/runs/r3/questions/q1") => {
+                if matches!(_b["answer"].as_str(), Some("red" | "blue")) {
+                    (200, json!({ "id": "r3", "state": "waiting", "answer": "blue" }))
+                } else {
+                    (422, json!({ "error": { "code": "refused", "message": "not one of the choices" } }))
+                }
+            }
+            ("GET", "/computers/a1/runs/r3") => (200, json!({ "id": "r3", "state": "question", "questions": [{ "id": "q1", "question": "Which colour?", "choices": ["red", "blue"] }] })),
             ("GET", "/computers/a1/runs/r2") => (200, json!({ "id": "r2", "state": "failed", "error": "model key rejected" })),
             ("POST", "/computers/a1/agent/x") => (200, json!({})),
             _ => (422, json!({ "error": { "code": "refused", "message": "agent is off" } })),
@@ -103,6 +112,15 @@ async fn computers_agent_runs() {
     assert_eq!(e.kind, ErrorKind::RunFailed);
     assert!(e.message.contains("model key rejected"));
     assert_eq!(agent.skills().await.err().unwrap().kind, ErrorKind::Refused);
+
+    let mut asked = agent.get_run("r3").await.unwrap();
+    asked.wait(Duration::from_secs(5), Duration::from_millis(1)).await.unwrap();
+    assert_eq!(asked.state(), "question");
+    assert_eq!(asked.questions()[0]["choices"][1], "blue");
+    assert_eq!(asked.reply(Some("q1"), "green").await.err().unwrap().kind, ErrorKind::Refused);
+    asked.reply(None, "blue").await.unwrap();
+    assert_eq!(asked.answer(), Some("blue"));
+    assert_eq!(shoal::APP_EVENTS.len(), 6);
 }
 
 #[test]
