@@ -56,6 +56,18 @@ $agent->setMcpServers([[
 $agent->setSkills([['name' => 'reply-style', 'content' => 'Answer in two lines.', 'always' => true]]);
 ```
 
+## Live events
+
+One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.
+
+```php
+foreach ($shoal->stream(types: ['mail.received', 'agent.*']) as $event) {
+    echo $event['type'], ' ', json_encode($event['data']), "\n";
+}
+```
+
+`$pc->stream()` is one computer's events.
+
 ## Callbacks
 
 ```php

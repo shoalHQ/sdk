@@ -46,3 +46,21 @@ other sentinels. A failed or cancelled run makes `Wait` return a `*shoal.RunFail
 No dependencies beyond the standard library. Go 1.21 or later.
 
 Docs: https://dev.useshoal.com/docs
+
+## Live events
+
+One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.
+
+```go
+s := client.Stream(ctx, shoal.StreamOptions{Types: []string{"mail.received", "agent.*"}})
+defer s.Close()
+for s.Next() {
+	e := s.Event()
+	fmt.Println(e.Type, e.Data)
+}
+if err := s.Err(); err != nil {
+	log.Fatal(err)
+}
+```
+
+`pc.Stream(ctx, opts)` is one computer's events.

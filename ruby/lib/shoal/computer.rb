@@ -37,6 +37,12 @@ module Shoal
       Secrets.new(@t, "#{path}/secrets")
     end
 
+    # This computer's events as they happen: see Client#stream.
+    def stream(types: nil, after: nil, on_connect: nil, &block)
+      s = Stream.new(@t, agent_id: agent_id, types: types, after: after, on_connect: on_connect)
+      block ? s.each(&block) : s
+    end
+
     # The agent Shoal runs on this computer: its settings, MCP servers, skills and runs.
     def agent
       Agent.new(@t, path)

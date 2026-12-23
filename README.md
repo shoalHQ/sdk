@@ -18,6 +18,7 @@ Every SDK covers the same API:
 - **Secrets**: for one computer or the whole organization. Values go in and never come back.
 - **Shoal's agent**: turn it on with your model, give it MCP servers and skills, start runs, wait for the answer,
   follow each step, answer approvals and carry a conversation on.
+- **Live events**: one WebSocket the SDK keeps open, with pings, reconnects and catch-up, so nothing is missed.
 - **Blueprints, events, usage and invoices.**
 - **Callbacks**: check the `Shoal-Signature` header before you trust a call.
 
@@ -38,7 +39,8 @@ The other languages read the same way; each folder's README has the details.
 
 ## Tests
 
-Each folder runs its tests with its own toolchain and no network:
+Each folder runs its tests with its own toolchain and no network. `testserver/` is a stand-in server the
+live-event tests run against (`python3 testserver/drive.py <client>`, needs `pip install websockets`):
 
 ```sh
 cd python && pip install -e '.[dev]' && pytest

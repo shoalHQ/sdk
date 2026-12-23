@@ -41,6 +41,11 @@ public final class Computer {
     /** The agent Shoal runs on this computer: its settings, MCP servers, skills and runs. */
     public Agent agent() { return new Agent(t, path()); }
 
+    /** This computer's events as they happen: see {@link Shoal#stream}. */
+    public EventStream stream(EventStream.Options options) {
+        return new EventStream(t, (options == null ? new EventStream.Options() : options).agentId(agentId()));
+    }
+
     public Computer refresh() {
         d = new Data(t.request("GET", path(), null, null, null));
         return this;

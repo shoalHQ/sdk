@@ -87,6 +87,17 @@ public final class Shoal {
         return out;
     }
 
+    /**
+     * Events as they happen, over a WebSocket the SDK keeps open and reconnects: see {@link EventStream}.
+     */
+    public EventStream stream(EventStream.Options options) {
+        return new EventStream(t, options);
+    }
+
+    public EventStream stream() {
+        return stream(new EventStream.Options());
+    }
+
     /** One page of events, newest first: { data, next }. Pass next as before for the following page. */
     public Map<String, Object> events(String agentId, String type, String before, int limit) {
         return new Data(t.request("GET", "/events", null, Transport.compact("agent_id", agentId, "type", type, "before", before, "limit", limit), null)).m;

@@ -41,3 +41,16 @@ const event = await verifyCallback(await req.text(), req.headers.get("shoal-sign
 No dependencies. Works in Node 18+, Bun, Deno and Cloudflare Workers.
 
 Docs: https://dev.useshoal.com/docs/sdk-typescript
+
+## Live events
+
+One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.
+
+```ts
+for await (const event of shoal.stream({ types: ["mail.received", "agent.*"] })) {
+  console.log(event.type, event.agent_id, event.data);
+}
+```
+
+`pc.stream()` is one computer's events. Node 22+, Deno, Bun and browsers have a WebSocket; on Node 18 or 20, pass
+`new Shoal({ WebSocket })` with the one from the `ws` package.

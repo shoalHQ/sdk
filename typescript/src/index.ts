@@ -75,6 +75,22 @@ type Options = {
   /** Retries for requests that are safe to repeat. Default 2. */
   maxRetries?: number;
   fetch?: typeof fetch;
+  /**
+   * The WebSocket class for live events (shoal.stream). Defaults to the global one: Node 22 and later, Deno,
+   * Bun and browsers have it. On Node 18 or 20, pass the one from the ws package.
+   */
+  WebSocket?: WebSocketClass;
+};
+
+/** What the SDK needs of a WebSocket class: the standard one, or ws's. */
+export type WebSocketClass = new (url: string) => {
+  readyState: number;
+  onopen: ((ev: unknown) => void) | null;
+  onmessage: ((ev: { data: unknown }) => void) | null;
+  onclose: ((ev: unknown) => void) | null;
+  onerror: ((ev: unknown) => void) | null;
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
 };
 
 const env = (name: string): string | undefined =>
@@ -91,6 +107,7 @@ const seg = encodeURIComponent;
 
 class Transport {
   readonly base: string;
+  WebSocket?: WebSocketClass;
   constructor(
     readonly apiKey: string,
     base: string,
@@ -394,6 +411,11 @@ export class Computer implements ComputerData {
     return this.t.request<void>("DELETE", this.path);
   }
   /** The computer's MCP server, to hand its tools to your agent. */
+  /** This computer's events as they happen: see Shoal.stream. */
+  stream(opts: Omit<StreamOptions, "agentId"> = {}) {
+    return new EventStream(this.t, { ...opts, agentId: this.agent_id });
+  }
+
   mcp(): McpServer {
     if (!this.mcp_url)
       throw new NotAvailableError(
@@ -751,8 +773,21 @@ export class Shoal {
       opts.maxRetries ?? 2,
       fetcher.bind(globalThis),
     );
+    this.t.WebSocket = opts.WebSocket ?? (globalThis as { WebSocket?: WebSocketClass }).WebSocket;
     this.secrets = new Secrets(this.t, "/secrets");
     this.blueprints = new Blueprints(this.t);
+  }
+
+  /**
+   * Events as they happen, over one WebSocket the SDK keeps open: a dropped connection is made again and picks
+   * up after the last event received, so nothing is missed and nothing comes twice.
+   *
+   *     for await (const event of shoal.stream({ types: ["mail.received", "agent.*"] })) {
+   *       console.log(event.type, event.agent_id, event.data);
+   *     }
+   */
+  stream(opts: StreamOptions = {}) {
+    return new EventStream(this.t, opts);
   }
 
   /**
@@ -898,3 +933,200 @@ export async function verifyCallback(
 }
 
 export default Shoal;
+
+export type StreamOptions = {
+  /** Only this agent's computer. */
+  agentId?: string;
+  /** Event types ("mail.received") or families ("agent.*"). */
+  types?: string[];
+  /** Start after this event id: a stream that picks up where an earlier one stopped. */
+  after?: string;
+  /** Called each time the connection is made, the first time and after a reconnect. */
+  onConnect?: () => void;
+};
+
+const PING_EVERY_MS = 30_000; // the server answers the text "ping" with "pong"
+const IDLE_LIMIT_MS = 75_000; // no message for this long: the connection is gone, make a new one
+const SEEN_MAX = 1000; // a reconnect replays from the last event, so a few can come twice
+
+/** The organization's events over a WebSocket the SDK keeps open. Iterate it with for await; close() ends it. */
+export class EventStream implements AsyncIterable<ShoalEvent> {
+  lastEventId: string | undefined;
+  private ws: InstanceType<WebSocketClass> | null = null;
+  private queue: ShoalEvent[] = [];
+  private waiting: ((r: IteratorResult<ShoalEvent>) => void) | null = null;
+  private failure: ((e: unknown) => void) | null = null;
+  private error: unknown = null;
+  private seen = new Set<string>();
+  private order: string[] = [];
+  private closed = false;
+  private backoff = 500;
+  private timers: ReturnType<typeof setTimeout>[] = [];
+  private lastMessage = 0;
+  private agentId?: string;
+  private types?: string[];
+  private started = false;
+
+  constructor(
+    private t: Transport,
+    private opts: StreamOptions,
+  ) {
+    this.agentId = opts.agentId;
+    this.types = opts.types;
+    this.lastEventId = opts.after;
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<ShoalEvent> {
+    if (!this.started) {
+      this.started = true;
+      void this.connect();
+    }
+    return {
+      next: () => {
+        if (this.queue.length) return Promise.resolve({ value: this.queue.shift()!, done: false });
+        if (this.error) return Promise.reject(this.error);
+        if (this.closed) return Promise.resolve({ value: undefined, done: true });
+        return new Promise((resolve, reject) => {
+          this.waiting = resolve;
+          this.failure = reject;
+        });
+      },
+      return: async () => {
+        this.close();
+        return { value: undefined, done: true };
+      },
+    };
+  }
+
+  /** Changes what this stream receives, now and after any reconnect. */
+  setFilter(f: { agentId?: string; types?: string[] }) {
+    this.agentId = f.agentId;
+    this.types = f.types;
+    try {
+      this.ws?.send(JSON.stringify({ op: "filter", agent_id: f.agentId ?? null, types: f.types ?? null }));
+    } catch {
+      // the reconnect sends the new filter
+    }
+  }
+
+  close() {
+    this.closed = true;
+    this.drop();
+    if (this.waiting) this.waiting({ value: undefined, done: true });
+    this.waiting = this.failure = null;
+  }
+
+  private push(e: ShoalEvent) {
+    if (this.waiting) {
+      const w = this.waiting;
+      this.waiting = this.failure = null;
+      w({ value: e, done: false });
+    } else this.queue.push(e);
+  }
+
+  private fail(e: unknown) {
+    this.error = e;
+    this.closed = true;
+    this.drop();
+    if (this.failure) this.failure(e);
+    this.waiting = this.failure = null;
+  }
+
+  private async connect() {
+    if (this.closed) return;
+    const WS = this.t.WebSocket;
+    if (!WS) return this.fail(new ShoalError("No WebSocket available: on Node 18 or 20, pass the ws package's as the WebSocket option."));
+    let link: { url: string };
+    try {
+      link = await this.t.request("POST", "/stream", {
+        body: clean({ agent_id: this.agentId, types: this.types, after: this.lastEventId }),
+        retry: true,
+      });
+    } catch (e) {
+      // A bad key or filter doesn't get better by trying again.
+      if (e instanceof AuthenticationError || e instanceof InvalidRequestError || e instanceof NotFoundError) return this.fail(e);
+      return this.retry();
+    }
+    if (this.closed) return;
+    const ws = new WS(link.url);
+    this.ws = ws;
+    this.lastMessage = Date.now();
+    ws.onmessage = (m) => {
+      this.lastMessage = Date.now();
+      const text = typeof m.data === "string" ? m.data : String(m.data);
+      if (text === "pong") return;
+      let msg: { op?: string; event?: ShoalEvent };
+      try {
+        msg = JSON.parse(text);
+      } catch {
+        return;
+      }
+      if (msg.op === "hello") {
+        this.backoff = 500;
+        this.opts.onConnect?.();
+      } else if (msg.op === "event" && msg.event?.id && !this.seen.has(msg.event.id)) {
+        this.seen.add(msg.event.id);
+        this.order.push(msg.event.id);
+        if (this.order.length > SEEN_MAX) this.seen.delete(this.order.shift()!);
+        this.lastEventId = msg.event.id;
+        this.push(msg.event);
+      }
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.drop();
+      this.retry();
+    };
+    ws.onerror = () => {
+      try {
+        ws.close();
+      } catch {
+        // already closed
+      }
+    };
+    const tick = setInterval(() => {
+      if (Date.now() - this.lastMessage > IDLE_LIMIT_MS) {
+        try {
+          ws.close();
+        } catch {
+          // already closed
+        }
+        if (this.ws === ws) {
+          this.drop();
+          this.retry();
+        }
+        return;
+      }
+      try {
+        if (ws.readyState === 1) ws.send("ping");
+      } catch {
+        // the close handler reconnects
+      }
+    }, PING_EVERY_MS);
+    // A pinging timer shouldn't keep a Node process alive on its own.
+    (tick as { unref?: () => void }).unref?.();
+    this.timers.push(tick as unknown as ReturnType<typeof setTimeout>);
+  }
+
+  private retry() {
+    if (this.closed) return;
+    const wait = this.backoff * (0.5 + Math.random() / 2);
+    this.backoff = Math.min(this.backoff * 2, 30_000);
+    this.timers.push(setTimeout(() => void this.connect(), wait));
+  }
+
+  private drop() {
+    for (const t of this.timers) clearTimeout(t), clearInterval(t);
+    this.timers = [];
+    const ws = this.ws;
+    this.ws = null;
+    if (ws) {
+      ws.onclose = ws.onmessage = ws.onerror = null;
+      try {
+        ws.close();
+      } catch {
+        // already closed
+      }
+    }
+  }
+}

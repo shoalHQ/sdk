@@ -44,3 +44,15 @@ Every failure is a `Shoal::Error` with `status`, `code` and `message`: `Authenti
 Standard library only. Ruby 3.0 or later.
 
 Docs: https://dev.useshoal.com/docs
+
+## Live events
+
+One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.
+
+```ruby
+shoal.stream(types: ["mail.received", "agent.*"]) do |event|
+  puts "#{event['type']} #{event['data']}"
+end
+```
+
+`pc.stream` is one computer's events; call `close` on the stream to stop.

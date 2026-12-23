@@ -59,6 +59,18 @@ agent.setMcpServers(List.of(Map.of(
 agent.setSkills(List.of(Map.of("name", "reply-style", "content", "Answer in two lines.", "always", true)));
 ```
 
+## Live events
+
+One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.
+
+```java
+try (EventStream events = shoal.stream(new EventStream.Options().types("mail.received", "agent.*"))) {
+    events.forEach(e -> System.out.println(e.get("type") + " " + e.get("data")));
+}
+```
+
+`pc.stream(options)` is one computer's events.
+
 ## Callbacks
 
 ```java

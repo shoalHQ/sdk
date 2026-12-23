@@ -40,3 +40,15 @@ event = verify_callback(raw_body, request.headers["shoal-signature"], os.environ
 ```
 
 Docs: https://dev.useshoal.com/docs/sdk-python
+
+## Live events
+
+One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.
+
+```python
+async with shoal.stream(types=["mail.received", "agent.*"]) as events:
+    async for event in events:
+        print(event["type"], event["agent_id"], event["data"])
+```
+
+`pc.stream()` is one computer's events. `on_connect=` runs each time the connection is made.

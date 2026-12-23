@@ -10,6 +10,7 @@ from urllib.parse import quote
 import httpx
 
 from ._agent import Agent
+from ._stream import EventStream
 from ._errors import APIConnectionError, NotAvailableError, ShoalError, error_for
 
 __all__ = ["Shoal", "Computer", "Secret", "McpServer"]
@@ -147,6 +148,10 @@ class Computer:
     def agent(self) -> Agent:
         """The agent Shoal runs on this computer: its settings, MCP servers, skills and runs."""
         return Agent(self._t, self._path)
+
+    def stream(self, *, types: list[str] | None = None, after: str | None = None, on_connect: Any = None) -> EventStream:
+        """This computer's events as they happen: see Shoal.stream."""
+        return EventStream(self._t, agent_id=self.agent_id, types=types, after=after, on_connect=on_connect)
 
     @property
     def secrets(self) -> Secrets:
@@ -322,6 +327,22 @@ class Shoal:
             if not page["next"]:
                 return
             before = page["next"]
+
+    def stream(
+        self,
+        *,
+        agent_id: str | None = None,
+        types: list[str] | None = None,
+        after: str | None = None,
+        on_connect: Any = None,
+    ) -> EventStream:
+        """Events as they happen, over a WebSocket the SDK keeps open and reconnects.
+
+        ``types`` names event types (``"mail.received"``) or families (``"agent.*"``); ``after`` an event id to
+        start after, for a stream that picks up where an earlier one stopped. ``on_connect`` is called each time
+        the connection is (re)made.
+        """
+        return EventStream(self._t, agent_id=agent_id, types=types, after=after, on_connect=on_connect)
 
     async def usage(self, month: str | None = None, *, by: Literal["day", "computer"] | None = None) -> dict[str, Any]:
         """A month's usage and cost (YYYY-MM; the current month by default)."""

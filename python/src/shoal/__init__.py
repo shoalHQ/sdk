@@ -4,6 +4,7 @@ from ._agent import Agent, AgentSettings, Approval, RemoteMCPServer, Run, RunFai
 from ._callbacks import Event, verify_callback
 from ._client import VERSION as __version__
 from ._client import Computer, McpServer, Secret, Shoal
+from ._stream import EventStream
 from ._errors import (
     APIConnectionError,
     AuthenticationError,
@@ -30,6 +31,7 @@ __all__ = [
     "RunFailedError",
     "RunTimeoutError",
     "Event",
+    "EventStream",
     "verify_callback",
     "ShoalError",
     "AuthenticationError",

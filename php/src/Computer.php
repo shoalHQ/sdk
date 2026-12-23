@@ -61,6 +61,12 @@ class Computer
         return new Agent($this->t, $this->path());
     }
 
+    /** This computer's events as they happen: see Shoal::stream(). */
+    public function stream(?array $types = null, ?string $after = null, ?callable $onConnect = null): EventStream
+    {
+        return new EventStream($this->t, (string) $this->agent_id, $types, $after, $onConnect ? \Closure::fromCallable($onConnect) : null);
+    }
+
     public function refresh(): static
     {
         $this->data = $this->t->request('GET', $this->path());

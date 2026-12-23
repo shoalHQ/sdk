@@ -65,6 +65,14 @@ module Shoal
       end
     end
 
+    # Events as they happen, over a WebSocket the SDK keeps open: see Stream. With a block, runs it for each
+    # event until the stream is closed; without one, returns the Stream (call #each on it).
+    # types names event types ("mail.received") or families ("agent.*"); after, an event id to start after.
+    def stream(agent_id: nil, types: nil, after: nil, on_connect: nil, &block)
+      s = Stream.new(@t, agent_id: agent_id, types: types, after: after, on_connect: on_connect)
+      block ? s.each(&block) : s
+    end
+
     # A month's usage and cost (YYYY-MM; this month by default). by is nil, "day" or "computer".
     def usage(month = nil, by: nil)
       @t.request("GET", "/usage", query: { month: month, by: by })

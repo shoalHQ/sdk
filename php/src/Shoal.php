@@ -74,6 +74,15 @@ class Shoal
         return $this->transport->request('GET', '/events', query: ['agent_id' => $agentId, 'type' => $type, 'before' => $before, 'limit' => $limit]);
     }
 
+    /**
+     * Events as they happen, over a WebSocket the SDK keeps open and reconnects: see EventStream. $types names
+     * event types ('mail.received') or families ('agent.*'); $after an event id to start after.
+     */
+    public function stream(?string $agentId = null, ?array $types = null, ?string $after = null, ?callable $onConnect = null): EventStream
+    {
+        return new EventStream($this->transport, $agentId, $types, $after, $onConnect ? \Closure::fromCallable($onConnect) : null);
+    }
+
     /** A month's usage and cost. $month is YYYY-MM (null: this month); $by is null, 'day' or 'computer'. */
     public function usage(?string $month = null, ?string $by = null): array
     {
