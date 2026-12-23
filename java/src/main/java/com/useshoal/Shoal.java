@@ -99,6 +99,13 @@ public final class Shoal {
     }
 
     /**
+     * A short-lived token for one computer, to hand to an app: it can use the computer's MCP server, drive its agent and open its live events, and nothing else in the organization. Returns { token, expires_at, agent_id, mcp_url }. ttlSecs is 60 to 86400.
+     */
+    public Map<String, Object> computerSession(String agentId, int ttlSecs) {
+        return new Data(t.request("POST", "/computers/" + Transport.enc(agentId) + "/sessions", Map.of("ttl_secs", ttlSecs), null, null)).m;
+    }
+
+    /**
      * A connect link for live events, good for one minute, to hand to an app or browser: { url, expires_at }. The
      * app opens it with the mobile or browser SDK and never sees your key. The agent and types are signed into the
      * link, so it can never receive more. Any argument may be null.

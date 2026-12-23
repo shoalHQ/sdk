@@ -73,6 +73,12 @@ module Shoal
       block ? s.each(&block) : s
     end
 
+    # A short-lived token for one computer, to hand to an app: it can use the computer's MCP server, drive its agent and open its live events, and nothing else in the organization.
+    # Returns {"token", "expires_at", "agent_id", "mcp_url"}. ttl_secs is 60 to 86400.
+    def computer_session(agent_id, ttl_secs: 3600)
+      @t.request("POST", "/computers/#{Shoal.seg(agent_id)}/sessions", body: { ttl_secs: ttl_secs })
+    end
+
     # A connect link for live events, good for one minute, to hand to an app or browser: {"url", "expires_at"}.
     # The app opens it with the mobile or browser SDK and never sees your key. The agent and types are signed into
     # the link, so it can never receive more.

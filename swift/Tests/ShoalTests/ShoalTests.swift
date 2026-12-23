@@ -16,3 +16,22 @@ final class ShoalTests: XCTestCase {
         XCTAssertEqual(ShoalEvents.withAfter("wss://x/c?ticket=t", nil), "wss://x/c?ticket=t")
     }
 }
+
+final class ComputerSessionTests: XCTestCase {
+    func testDecodesASessionFromABackend() throws {
+        let json = #"{"token":"cs_abc.def","expires_at":"2026-12-23T10:00:00.000Z","agent_id":"a1","mcp_url":"https://x/api/v1/computers/a1/mcp"}"#
+        let s = try JSONDecoder().decode(ComputerSession.self, from: Data(json.utf8))
+        XCTAssertEqual(s.agentId, "a1")
+        XCTAssertEqual(s.token, "cs_abc.def")
+        XCTAssertGreaterThan(s.expiresAt.timeIntervalSince1970, 1_798_000_000)
+    }
+
+    func testMcpCarriesTheSession() async throws {
+        let pc = ShoalComputer(agentId: "a1", baseURL: "https://x/api/v1") {
+            ComputerSession(token: "cs_1", expiresAt: Date().addingTimeInterval(3600), agentId: "a1", mcpUrl: nil)
+        }
+        let mcp = try await pc.mcp()
+        XCTAssertEqual(mcp.url.absoluteString, "https://x/api/v1/computers/a1/mcp")
+        XCTAssertEqual(mcp.headers["Authorization"], "Bearer cs_1")
+    }
+}

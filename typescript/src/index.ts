@@ -109,7 +109,7 @@ class Transport {
   readonly base: string;
   WebSocket?: WebSocketClass;
   constructor(
-    readonly apiKey: string,
+    public apiKey: string,
     base: string,
     private timeout: number,
     private maxRetries: number,
@@ -795,6 +795,16 @@ export class Shoal {
    * streamFromLinks (or @useshoal/react-native) and never see your key. The agent and types are signed into the
    * link, so it can never receive more.
    */
+  /**
+   * A short-lived token for one computer, to hand to an app: it can use the computer's MCP server, drive its agent and open its live events, and nothing else in the organization.
+   * ttlSecs is 60 to 86400 (default 3600); rotating the computer's MCP key ends every session.
+   */
+  computerSession(agentId: string, opts: { ttlSecs?: number } = {}) {
+    return this.t.request<ComputerSession>("POST", `/computers/${encodeURIComponent(agentId)}/sessions`, {
+      body: clean({ ttl_secs: opts.ttlSecs }),
+    });
+  }
+
   streamLink(opts: { agentId?: string; types?: string[]; after?: string } = {}) {
     return this.t.request<StreamLink>("POST", "/stream", {
       body: clean({ agent_id: opts.agentId, types: opts.types, after: opts.after }),
@@ -947,6 +957,108 @@ export async function verifyCallback(
 export default Shoal;
 
 export type StreamLink = { url: string; expires_at: string };
+
+/** A short-lived token for one computer, made by your backend with shoal.computerSession. */
+export type ComputerSession = { token: string; expires_at: string; agent_id: string; mcp_url: string | null };
+
+/** Asks your backend for a computer session (from shoal.computerSession there). */
+export type SessionSource = () => Promise<ComputerSession>;
+
+/** A transport whose bearer is a computer session, renewed from the backend before it runs out. */
+class SessionTransport extends Transport {
+  private expires = 0;
+  private pending: Promise<void> | null = null;
+  mcpUrl: string | null = null;
+
+  constructor(
+    private getSession: SessionSource,
+    base: string,
+    timeout: number,
+    fetcher: typeof fetch,
+  ) {
+    super("", base, timeout, 2, fetcher);
+  }
+
+  async renew(force = false) {
+    if (!force && this.apiKey && Date.now() < this.expires - 60_000) return;
+    this.pending ??= (async () => {
+      try {
+        const s = await this.getSession();
+        this.apiKey = s.token;
+        this.mcpUrl = s.mcp_url;
+        this.expires = Date.parse(s.expires_at) || Date.now() + 300_000;
+      } finally {
+        this.pending = null;
+      }
+    })();
+    await this.pending;
+  }
+
+  override async request<T>(method: string, path: string, opts: Parameters<Transport["request"]>[2] = {}): Promise<T> {
+    await this.renew();
+    try {
+      return await super.request<T>(method, path, opts);
+    } catch (e) {
+      // A session ends early when the computer's key is rotated: get a new one and try once more.
+      if (!(e instanceof AuthenticationError)) throw e;
+      await this.renew(true);
+      return super.request<T>(method, path, opts);
+    }
+  }
+}
+
+/**
+ * One computer in an app or browser, with a session your backend makes, so no API key ships in the app. It can
+ * use the computer two ways, and see what happens on it:
+ *
+ *  - agent: Shoal's agent loop on the computer: run, ask, follow steps, send messages, answer approvals.
+ *  - mcp(): the computer's MCP server, for an agent of your own.
+ *  - stream(): the computer's live events.
+ *
+ *     const pc = connectComputer("agent-0042", () => fetch("/my-backend/shoal-session").then((r) => r.json()));
+ *     const run = await pc.agent.run("Summarise today's mail");
+ */
+export class AppComputer {
+  readonly agent: Agent;
+  private t: SessionTransport;
+
+  constructor(
+    readonly agentId: string,
+    getSession: SessionSource,
+    opts: { baseUrl?: string; fetch?: typeof fetch; WebSocket?: WebSocketClass; timeout?: number } = {},
+  ) {
+    const fetcher = opts.fetch ?? globalThis.fetch;
+    if (!fetcher) throw new ShoalError("No fetch available. Pass one as the fetch option.");
+    this.t = new SessionTransport(getSession, opts.baseUrl ?? env("SHOAL_BASE_URL") ?? DEFAULT_BASE_URL, opts.timeout ?? 30_000, fetcher.bind(globalThis));
+    this.t.WebSocket = opts.WebSocket ?? (globalThis as { WebSocket?: WebSocketClass }).WebSocket;
+    this.agent = new Agent(this.t, `/computers/${encodeURIComponent(agentId)}`);
+  }
+
+  /** The computer's fields (without its long-lived keys). */
+  get() {
+    return this.t.request<ComputerData>("GET", `/computers/${encodeURIComponent(this.agentId)}`);
+  }
+
+  /**
+   * The computer's MCP server for an agent of your own: { url, headers }. The header carries the current session,
+   * so call this again when it nears its end (or use the session's expiry to know when).
+   */
+  async mcp(): Promise<McpServer> {
+    await this.t.renew();
+    const url = this.t.mcpUrl ?? `${this.t.base}/computers/${encodeURIComponent(this.agentId)}/mcp`;
+    return { url, headers: { Authorization: `Bearer ${this.t.apiKey}` }, transport: "streamable_http" };
+  }
+
+  /** The computer's live events, over a WebSocket kept open and reconnected. */
+  stream(opts: Omit<StreamOptions, "agentId"> = {}) {
+    return new EventStream(this.t, { ...opts, agentId: this.agentId });
+  }
+}
+
+/** Shorthand for new AppComputer(agentId, getSession, opts). */
+export function connectComputer(agentId: string, getSession: SessionSource, opts: ConstructorParameters<typeof AppComputer>[2] = {}) {
+  return new AppComputer(agentId, getSession, opts);
+}
 
 /** Asks your backend for a fresh connect link (from shoal.streamLink there), passing on where to pick up. */
 export type LinkSource = (p: { after?: string }) => Promise<string | StreamLink>;

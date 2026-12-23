@@ -32,6 +32,8 @@ jobs:
         working-directory: .
       - run: python3 testserver/drive.py node typescript/test/stream_client.mjs
         working-directory: .
+      - run: python3 testserver/drive.py node typescript/test/session_client.mjs
+        working-directory: .
 
   go:
     runs-on: ubuntu-latest
@@ -129,6 +131,8 @@ jobs:
       - run: pip install websockets
         working-directory: .
       - run: python3 testserver/drive.py node react-native/test/store_client.mjs
+        working-directory: .
+      - run: python3 testserver/drive.py node react-native/test/computer_client.mjs
         working-directory: .
       - run: python3 testserver/drive.py node typescript/test/links_client.mjs
         working-directory: .

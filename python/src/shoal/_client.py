@@ -344,6 +344,14 @@ class Shoal:
         """
         return EventStream(self._t, agent_id=agent_id, types=types, after=after, on_connect=on_connect)
 
+    async def computer_session(self, agent_id: str, *, ttl_secs: int = 3600) -> dict[str, Any]:
+        """A short-lived token for one computer, to hand to an app: it can use the computer's MCP server, drive its agent and open its live events, and nothing else in the organization.
+
+        Returns ``{token, expires_at, agent_id, mcp_url}``. ``ttl_secs`` is 60 to 86400; rotating the computer's MCP key
+        ends every session.
+        """
+        return await self._t.request("POST", f"/computers/{quote(agent_id, safe='')}/sessions", json={"ttl_secs": ttl_secs})
+
     async def stream_link(self, *, agent_id: str | None = None, types: list[str] | None = None, after: str | None = None) -> dict[str, Any]:
         """A connect link for live events, good for one minute, to hand to an app or browser: ``{url, expires_at}``.
 

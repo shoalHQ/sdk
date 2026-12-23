@@ -120,6 +120,12 @@ impl Shoal {
         EventStream::new(self.t.clone(), options)
     }
 
+    /// A short-lived token for one computer, to hand to an app: it can use the computer's MCP server, drive its agent and open its live events, and nothing else in the organization.
+    /// Returns `{ token, expires_at, agent_id, mcp_url }`. `ttl_secs` is 60 to 86400.
+    pub async fn computer_session(&self, agent_id: &str, ttl_secs: u32) -> Result<Value> {
+        self.t.request(Method::POST, &format!("/computers/{}/sessions", seg(agent_id)), Some(&json!({ "ttl_secs": ttl_secs })), &[], None).await
+    }
+
     /// A connect link for live events, good for one minute, to hand to an app or browser: `{ url, expires_at }`.
     /// The app opens it with the mobile or browser SDK and never sees your key. The agent and types are signed
     /// into the link, so it can never receive more.

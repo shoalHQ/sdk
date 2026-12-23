@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math/rand"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 )
@@ -52,6 +53,29 @@ type Stream struct {
 
 	// LastEventID is the id of the last event received.
 	LastEventID string
+}
+
+// ComputerSession is a short-lived token for one computer, to hand to an app.
+type ComputerSession struct {
+	Token     string `json:"token"`
+	ExpiresAt string `json:"expires_at"`
+	AgentID   string `json:"agent_id"`
+	MCPURL    string `json:"mcp_url"`
+}
+
+// ComputerSession makes a token for one computer, to hand to an app: it can use the computer's MCP server, drive
+// its agent and open its live events, and nothing else in the organization. ttlSecs is 60 to 86400 (0: one
+// hour); rotating the computer's MCP key ends every session.
+func (c *Client) ComputerSession(ctx context.Context, agentID string, ttlSecs int) (*ComputerSession, error) {
+	body := map[string]any{}
+	if ttlSecs > 0 {
+		body["ttl_secs"] = ttlSecs
+	}
+	var s ComputerSession
+	if err := c.do(ctx, request{method: http.MethodPost, path: "/computers/" + url.PathEscape(agentID) + "/sessions", body: body}, &s); err != nil {
+		return nil, err
+	}
+	return &s, nil
 }
 
 // StreamLink is a connect link for live events, to hand to an app or browser.

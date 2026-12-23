@@ -1,15 +1,25 @@
 /**
  * Shoal's live events in a React Native (or Expo, or React web) app.
  *
- * An app must never hold a Shoal API key: it opens links your backend makes with the server SDK's streamLink,
- * which carry only what you allow (one agent's events, say) and last a minute. The stream asks your backend for a
- * new link each time it connects, passing on the last event id, so nothing is missed.
+ * An app must never hold a Shoal API key. Your backend gives it either:
+ *  - a computer session (shoal.computerSession there): the app can use that one computer — its agent loop
+ *    (useAgentRun), its MCP server (computer.mcp()) and its live events (useShoalEvents(computer)); or
+ *  - stream links (shoal.streamLink there): live events only, scoped to what you allow.
  */
-import { useEffect, useRef, useSyncExternalStore } from "react";
-import { streamFromLinks, type LinkSource, type ShoalEvent, type EventStream } from "@useshoal/sdk";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  AppComputer,
+  connectComputer,
+  streamFromLinks,
+  type LinkSource,
+  type Run,
+  type SessionSource,
+  type ShoalEvent,
+  type EventStream,
+} from "@useshoal/sdk";
 
-export { streamFromLinks };
-export type { LinkSource, ShoalEvent, StreamLink, EventStream } from "@useshoal/sdk";
+export { streamFromLinks, connectComputer, AppComputer };
+export type { LinkSource, SessionSource, ComputerSession, ShoalEvent, StreamLink, EventStream, Run, RunEvent } from "@useshoal/sdk";
 
 export type EventsState = {
   /** The latest events, oldest first, at most `keep` of them. */
@@ -30,10 +40,22 @@ export class EventsStore {
   private listeners = new Set<() => void>();
   private stream: EventStream | null = null;
 
+  private open: (onConnect: () => void) => EventStream;
+
+  /** source: a link source (your backend's stream links) or a computer on a session. */
   constructor(
-    private getLink: LinkSource,
+    source: LinkSource | AppComputer,
     private keep = 100,
-  ) {}
+  ) {
+    this.open =
+      source instanceof AppComputer
+        ? (onConnect) => source.stream({ onConnect })
+        : (onConnect) =>
+            streamFromLinks(async (p: { after?: string }) => {
+              this.set({ connected: false });
+              return source(p);
+            }, { onConnect });
+  }
 
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -45,13 +67,7 @@ export class EventsStore {
   /** Opens the stream and reads it until stop(). */
   start() {
     if (this.stream) return;
-    const stream = streamFromLinks(
-      async (p: { after?: string }) => {
-        this.set({ connected: false });
-        return this.getLink(p);
-      },
-      { onConnect: () => this.set({ connected: true, error: null }) },
-    );
+    const stream = this.open(() => this.set({ connected: true, error: null }));
     this.stream = stream;
     void (async () => {
       try {
@@ -78,21 +94,27 @@ export class EventsStore {
 }
 
 /**
- * Live events in a component. getLink asks your backend for a connect link:
+ * Live events in a component, from a computer on a session (see useShoalComputer) or from your backend's stream
+ * links:
  *
- *     const { events, connected } = useShoalEvents(async ({ after }) => {
- *       const r = await fetch(`https://api.example.com/shoal-link?after=${after ?? ""}`, { headers: { authorization } });
- *       return r.json(); // { url, expires_at } from shoal.streamLink on your server
- *     });
+ *     const pc = useShoalComputer("agent-0042", getSession);
+ *     const { events, connected } = useShoalEvents(pc);
  *
- * The stream opens on mount and closes on unmount. Pass a getLink that doesn't change between renders, or wrap
- * it in useCallback; a new one only takes effect for the next connection.
+ *     // or, events only:
+ *     const { events } = useShoalEvents(async ({ after }) => (await fetch(`/shoal-link?after=${after ?? ""}`)).json());
+ *
+ * The stream opens on mount and closes on unmount. A new link source only takes effect for the next connection.
  */
-export function useShoalEvents(getLink: LinkSource, options: { keep?: number; enabled?: boolean } = {}): EventsState {
-  const latest = useRef(getLink);
-  latest.current = getLink;
+export function useShoalEvents(source: LinkSource | AppComputer, options: { keep?: number; enabled?: boolean } = {}): EventsState {
+  const latest = useRef(source);
+  latest.current = source;
   const store = useRef<EventsStore | null>(null);
-  if (!store.current) store.current = new EventsStore((p: { after?: string }) => latest.current(p), options.keep ?? 100);
+  if (!store.current) {
+    store.current = new EventsStore(
+      source instanceof AppComputer ? source : (p: { after?: string }) => (latest.current as LinkSource)(p),
+      options.keep ?? 100,
+    );
+  }
   const enabled = options.enabled ?? true;
   useEffect(() => {
     if (!enabled) return;
@@ -101,4 +123,119 @@ export function useShoalEvents(getLink: LinkSource, options: { keep?: number; en
     return () => s.stop();
   }, [enabled]);
   return useSyncExternalStore(store.current.subscribe, store.current.getSnapshot, store.current.getSnapshot);
+}
+
+/**
+ * One computer, with sessions from your backend (shoal.computerSession there). The same object for the life of
+ * the component; it asks for a new session when the current one nears its end.
+ *
+ *     const pc = useShoalComputer("agent-0042", async () => (await fetch("/my-backend/shoal-session")).json());
+ */
+export function useShoalComputer(agentId: string, getSession: SessionSource, options: { baseUrl?: string } = {}): AppComputer {
+  const latest = useRef(getSession);
+  latest.current = getSession;
+  const ref = useRef<{ id: string; pc: AppComputer } | null>(null);
+  if (!ref.current || ref.current.id !== agentId) {
+    ref.current = { id: agentId, pc: connectComputer(agentId, () => latest.current(), options) };
+  }
+  return ref.current.pc;
+}
+
+export type AgentRunState = {
+  /** The run, refreshed as it moves; null before start(). */
+  run: Run | null;
+  /** Its steps as they happen: Kode's kinds (assistant, tool_call, task, state, ...) in data.kind. */
+  steps: ShoalEvent[];
+  /** True from start() until the run stops or waits on an approval. */
+  busy: boolean;
+  error: unknown;
+  start: (input: string) => Promise<void>;
+  /** Carries on the conversation from the current run. */
+  followUp: (input: string) => Promise<void>;
+  message: (text: string) => Promise<void>;
+  approve: (approval?: string, reason?: string) => Promise<void>;
+  deny: (approval?: string, reason?: string) => Promise<void>;
+  cancel: () => Promise<void>;
+};
+
+/**
+ * Shoal's agent loop on one computer, for a chat screen: start a run, watch its steps live, answer approvals.
+ *
+ *     const pc = useShoalComputer("agent-0042", getSession);
+ *     const { run, steps, busy, start, approve } = useAgentRun(pc);
+ *     // start("Book a table for two"); show steps; when run.state === "approval", approve() or deny()
+ */
+export function useAgentRun(pc: AppComputer): AgentRunState {
+  const [run, setRun] = useState<Run | null>(null);
+  const [steps, setSteps] = useState<ShoalEvent[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const current = useRef<Run | null>(null);
+
+  // One live stream of the computer's agent steps, kept to the current run.
+  useEffect(() => {
+    const stream = pc.stream({ types: ["agent.event"] });
+    let stopped = false;
+    void (async () => {
+      try {
+        for await (const e of stream) {
+          const r = current.current;
+          if (stopped || !r || (e.data as { run?: string })?.run !== r.id) continue;
+          setSteps((s) => [...s, e]);
+          const kind = (e.data as { kind?: string })?.kind;
+          if (kind === "state" || kind === "approval" || kind === "usage") {
+            await r.refresh().catch(() => undefined);
+            setRun(Object.assign(Object.create(Object.getPrototypeOf(r)), r));
+            setBusy(!r.finished && r.state !== "approval");
+          }
+        }
+      } catch (e) {
+        if (!stopped) setError(e);
+      }
+    })();
+    return () => {
+      stopped = true;
+      stream.close();
+    };
+  }, [pc]);
+
+  const track = useCallback(async (go: () => Promise<Run>) => {
+    setError(null);
+    setBusy(true);
+    try {
+      const r = await go();
+      current.current = r;
+      setSteps([]);
+      setRun(r);
+      setBusy(!r.finished && r.state !== "approval");
+    } catch (e) {
+      setError(e);
+      setBusy(false);
+    }
+  }, []);
+
+  const act = useCallback(async (fn: (r: Run) => Promise<unknown>) => {
+    const r = current.current;
+    if (!r) return;
+    try {
+      await fn(r);
+      setRun(Object.assign(Object.create(Object.getPrototypeOf(r)), r));
+      setBusy(!r.finished && r.state !== "approval");
+    } catch (e) {
+      setError(e);
+    }
+  }, []);
+
+  return {
+    run,
+    steps,
+    busy,
+    error,
+    start: (input) => track(() => pc.agent.run(input)),
+    followUp: (input) => track(() => (current.current ? current.current.followUp(input) : pc.agent.run(input))),
+    message: (text) => act((r) => r.message(text)),
+    approve: (approval, reason) => act((r) => r.approve(approval, reason)),
+    deny: (approval, reason) => act((r) => r.deny(approval, reason)),
+    cancel: () => act((r) => r.cancel()),
+  };
 }

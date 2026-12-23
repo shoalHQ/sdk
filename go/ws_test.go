@@ -36,8 +36,8 @@ func TestWSFrames(t *testing.T) {
 	mid, big := strings.Repeat("m", 200), strings.Repeat("b", 70000)
 	got := make(chan []byte, 1)
 	go func() {
-		server.Write(frame(true, 0x9, []byte("hi")))   // a ping first: answered with a pong
-		hdr := make([]byte, 2+4+2)                       // the client's masked pong of "hi"
+		server.Write(frame(true, 0x9, []byte("hi"))) // a ping first: answered with a pong
+		hdr := make([]byte, 2+4+2)                   // the client's masked pong of "hi"
 		io.ReadFull(server, hdr)
 		got <- hdr
 		server.Write(frame(true, 0x1, []byte(mid)))

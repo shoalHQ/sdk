@@ -28,8 +28,15 @@ Every server SDK (Python, TypeScript, Go, Ruby, Java, PHP, Rust) covers the same
 
 Each server SDK reads your key from `SHOAL_API_KEY`. Create one in the dashboard under Settings → API keys.
 
-The mobile SDKs (Android, iOS, React Native) carry live events into apps. **Apps never hold a key.** The mobile SDKs open live-event links your backend makes with `stream_link` /
-`streamLink`. Each link lasts a minute and carries only what your backend allowed, such as one agent's events.
+## Two ways to use a computer
+
+A computer can be used **directly as an MCP server** (give your own agent `pc.mcp()`), or through **Shoal's agent
+loop** on it (`pc.agent`: runs, steps, messages, approvals). Every server SDK does both.
+
+**Apps never hold a key.** The mobile SDKs (Android, iOS, React Native, and browsers with the TypeScript SDK) use a
+**computer session** your backend makes with `computer_session` / `computerSession`: a token for one computer, for
+up to a day, that opens its MCP server, its agent loop and its live events, and nothing else. For an app that only
+shows activity, `stream_link` / `streamLink` makes a one-minute link to live events alone.
 
 ## A first computer
 

@@ -50,3 +50,33 @@ class ShoalEventsTest {
         server.shutdown()
     }
 }
+
+class ShoalComputerTest {
+    @Test
+    fun runsTheAgentWithASessionAndRenewsIt() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":{"code":"unauthorized","message":"ended"}}"""))
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"r1","state":"queued"}"""))
+        server.enqueue(MockResponse().setBody("""{"id":"r1","state":"approval","approvals":[{"id":"ap1"}]}"""))
+        server.enqueue(MockResponse().setBody("""{"id":"r1","state":"running"}"""))
+        server.enqueue(MockResponse().setBody("""{"id":"r1","state":"waiting","answer":"ok"}"""))
+        server.start()
+        var sessions = 0
+        val pc = ShoalComputer("a1", {
+            sessions++
+            ComputerSession("cs_$sessions", java.time.Instant.now().plusSeconds(3600), "a1", null)
+        }, baseUrl = server.url("/api/v1").toString().trimEnd('/'))
+        val run = pc.agent.run("hi")
+        assertEquals(2, sessions) // the first was refused, so it asked again
+        run.waitFor(pollMs = 1)
+        assertEquals("approval", run.state)
+        run.approve()
+        run.waitFor(pollMs = 1)
+        assertEquals("ok", run.answer)
+        server.takeRequest()
+        assertEquals("Bearer cs_2", server.takeRequest().getHeader("Authorization"))
+        assertEquals("/api/v1/computers/a1/runs/r1", server.takeRequest().path)
+        assertEquals("Bearer cs_2", pc.mcp().headers["Authorization"])
+        server.shutdown()
+    }
+}

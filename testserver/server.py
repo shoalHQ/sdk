@@ -3,7 +3,9 @@
     python3 testserver/server.py            # prints the base URL, then serves until stopped
 
 HTTP (one port):
-    POST /api/v1/stream      a connect link, as the real API answers it
+    POST /api/v1/stream      a connect link, as the real API answers it (an API key, or a computer session)
+    POST /api/v1/computers/{agent}/sessions     a computer session (API key only)
+    POST /api/v1/computers/{agent}/runs, GET …/runs/{id}   a run that answers "ok" (key or that computer's session)
     POST /test/publish       [{type, agent_id, data}] -> recorded, then sent to matching connections
                               (?quiet=1 records without sending, so only a replay delivers it)
     POST /test/close         every connection is asked to reconnect (close code 1012)
@@ -25,6 +27,7 @@ import websockets
 from websockets.asyncio.server import serve
 
 EVENTS: list = []  # every event, oldest first
+SESSIONS: dict = {}  # token -> agent id
 TICKETS: dict = {}  # ticket -> (expires, filter, after)
 CONNS: set = set()
 LOOP: asyncio.AbstractEventLoop
@@ -88,9 +91,23 @@ async def handler(ws):
         CONNS.discard(ws)
 
 
+def root_of(h):
+    return f"http://127.0.0.1:{h.server.server_address[1]}"
+
+
 class Http(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        auth = (self.headers.get("authorization") or "").removeprefix("Bearer ")
+        parts = u.path.split("/")
+        if u.path.startswith("/api/v1/computers/") and len(parts) == 7 and parts[5] == "runs":
+            if not (auth.startswith("sk_") or SESSIONS.get(auth) == parts[4]):
+                return self.answer(403, {"error": {"code": "forbidden", "message": "no"}})
+            return self.answer(200, {"id": parts[6], "state": "waiting", "answer": "ok"})
+        self.answer(404, {"error": {"code": "not_found", "message": "no route"}})
 
     def answer(self, status, body):
         data = json.dumps(body).encode()
@@ -104,10 +121,29 @@ class Http(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         n = int(self.headers.get("content-length") or 0)
         body = json.loads(self.rfile.read(n) or b"null")
+        auth = (self.headers.get("authorization") or "").removeprefix("Bearer ")
+        session_agent = SESSIONS.get(auth)
+        keyed = auth.startswith("sk_")
+        parts = u.path.split("/")  # ['', 'api', 'v1', 'computers', agent, ...]
+        if u.path.startswith("/api/v1/computers/") and len(parts) >= 6:
+            agent = parts[4]
+            if parts[5] == "sessions":
+                if not keyed:
+                    return self.answer(403, {"error": {"code": "forbidden", "message": "API key only"}})
+                token = "cs_" + secrets.token_hex(12)
+                SESSIONS[token] = agent
+                exp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600))
+                return self.answer(201, {"token": token, "expires_at": exp, "agent_id": agent, "mcp_url": f"{root_of(self)}/api/v1/computers/{agent}/mcp"})
+            if parts[5] == "runs":
+                if not (keyed or session_agent == agent):
+                    return self.answer(401 if not session_agent else 403, {"error": {"code": "unauthorized", "message": "no"}})
+                return self.answer(201, {"id": "r1", "state": "queued"})
         if u.path == "/api/v1/stream":
-            if not (self.headers.get("authorization") or "").startswith("Bearer sk_"):
+            if not (keyed or session_agent):
                 return self.answer(401, {"error": {"code": "unauthorized", "message": "bad key"}})
             body = body or {}
+            if session_agent:
+                body["agent_id"] = session_agent  # a session only ever sees its own computer
             ticket = secrets.token_hex(16)
             TICKETS[ticket] = (time.time() + 60, {"agent_id": body.get("agent_id"), "types": body.get("types")}, body.get("after"))
             return self.answer(201, {"url": f"ws://127.0.0.1:{WS_PORT}/connect?ticket={ticket}", "expires_at": "soon"})
