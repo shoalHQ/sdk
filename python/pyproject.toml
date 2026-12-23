@@ -12,11 +12,12 @@ license = "MIT"
 authors = [{ name = "KloudLite Labs" }]
 dependencies = ["httpx>=0.25,<1", "websockets>=13"]
 
+keywords = ["ai", "agents", "sandbox", "mcp", "shoal"]
+classifiers = ["Programming Language :: Python :: 3", "Typing :: Typed", "Framework :: AsyncIO"]
+
 [project.optional-dependencies]
 stream = []
 dev = ["pytest>=8", "pytest-asyncio>=0.23"]
-keywords = ["ai", "agents", "sandbox", "mcp", "shoal"]
-classifiers = ["Programming Language :: Python :: 3", "Typing :: Typed", "Framework :: AsyncIO"]
 
 [project.urls]
 Homepage = "https://useshoal.com"
