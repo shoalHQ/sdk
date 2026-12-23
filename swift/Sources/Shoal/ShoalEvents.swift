@@ -1,15 +1,18 @@
 import Foundation
 
-/// One event: `{ id, type, agent_id, created_at, data }`. An agent run's steps are `agent.event`.
+/// One event: `{ id, type, org, agent_id, created_at, data }`, the same body your server gets as a callback, so the
+/// app can drop one it already showed from a push. An agent run's steps are `agent.event`.
 public struct ShoalEvent: Decodable, Sendable, Identifiable, Equatable {
     public let id: String
     public let type: String
+    /// The organization's slug.
+    public let org: String?
     public let agentId: String?
     public let createdAt: String
     public let data: JSONValue
 
     enum CodingKeys: String, CodingKey {
-        case id, type, data
+        case id, type, org, data
         case agentId = "agent_id"
         case createdAt = "created_at"
     }

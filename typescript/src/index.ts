@@ -246,7 +246,8 @@ export type Blueprint = {
 export type ShoalEvent = {
   id: string;
   type: string;
-  org?: string;
+  /** The organization's slug. */
+  org: string;
   agent_id: string | null;
   created_at: string;
   data: Record<string, unknown>;

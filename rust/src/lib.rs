@@ -31,12 +31,15 @@ pub struct Shoal {
     t: Transport,
 }
 
-/// An event: `{ id, type, agent_id, created_at, data }`.
+/// An event: `{ id, type, org, agent_id, created_at, data }`, the same from a callback and from the live stream.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Event {
     pub id: String,
     #[serde(rename = "type")]
     pub kind: String,
+    /// The organization's slug.
+    #[serde(default)]
+    pub org: String,
     pub agent_id: Option<String>,
     pub created_at: String,
     #[serde(default)]

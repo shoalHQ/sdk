@@ -51,6 +51,18 @@ async with Shoal() as shoal:
 
 The other languages read the same way; each folder's README has the details.
 
+## Callbacks or the live stream
+
+The same events reach you two ways, in the same body (`id`, `type`, `org`, `agent_id`, `created_at`, `data`):
+
+- **Callbacks** for a server with a public URL: Shoal POSTs each event, signed, and retries for two days. Good for
+  push notifications and jobs, since nothing has to stay connected.
+- **The live stream** for anything without a public address (a mobile app, a laptop, a server behind NAT): one
+  WebSocket the SDK keeps open, catching up after a drop.
+
+A common setup uses both: the app watches its agent live, and your server sends a push from the callback when the
+app is closed. The event `id` is the same on both, so the app can skip one it already showed.
+
 ## Tests
 
 Each folder runs its tests with its own toolchain and no network. `testserver/` is a stand-in server the

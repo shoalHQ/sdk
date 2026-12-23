@@ -20,10 +20,15 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-/** One event: `{ id, type, agent_id, created_at, data }`. An agent run's steps are `agent.event`. */
+/**
+ * One event: `{ id, type, org, agent_id, created_at, data }`, the same body your server gets as a callback, so the
+ * app can drop one it already showed from a push. An agent run's steps are `agent.event`.
+ */
 data class ShoalEvent(
     val id: String,
     val type: String,
+    /** The organization's slug. */
+    val org: String,
     val agentId: String?,
     val createdAt: String,
     val data: JSONObject,
@@ -132,6 +137,7 @@ class ShoalEvents(
                                 ShoalEvent(
                                     id = id,
                                     type = e.optString("type"),
+                                    org = e.optString("org"),
                                     agentId = if (e.isNull("agent_id")) null else e.optString("agent_id"),
                                     createdAt = e.optString("created_at"),
                                     data = e.optJSONObject("data") ?: JSONObject(),

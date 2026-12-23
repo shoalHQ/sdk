@@ -153,6 +153,7 @@ class Http(BaseHTTPRequestHandler):
                 ev = {
                     "id": "evt_" + secrets.token_hex(8),
                     "type": e["type"],
+                    "org": "test-org",
                     "agent_id": e.get("agent_id", "a1"),
                     "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                     "data": e.get("data", {}),

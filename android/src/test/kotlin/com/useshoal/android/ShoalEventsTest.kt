@@ -14,7 +14,7 @@ import kotlin.test.assertEquals
 
 class ShoalEventsTest {
     private fun frame(id: String, n: Int) =
-        """{"op":"event","event":{"id":"$id","type":"mail.received","agent_id":"a1","created_at":"x","data":{"n":$n}}}"""
+        """{"op":"event","event":{"id":"$id","type":"mail.received","org":"acme","agent_id":"a1","created_at":"x","data":{"n":$n}}}"""
 
     @Test
     fun receivesDedupesAndPicksUpAfterADrop() = runBlocking {
