@@ -98,6 +98,15 @@ public final class Shoal {
         return stream(new EventStream.Options());
     }
 
+    /**
+     * A connect link for live events, good for one minute, to hand to an app or browser: { url, expires_at }. The
+     * app opens it with the mobile or browser SDK and never sees your key. The agent and types are signed into the
+     * link, so it can never receive more. Any argument may be null.
+     */
+    public Map<String, Object> streamLink(String agentId, List<String> types, String after) {
+        return new Data(t.request("POST", "/stream", Transport.compact("agent_id", agentId, "types", types, "after", after), null, true)).m;
+    }
+
     /** One page of events, newest first: { data, next }. Pass next as before for the following page. */
     public Map<String, Object> events(String agentId, String type, String before, int limit) {
         return new Data(t.request("GET", "/events", null, Transport.compact("agent_id", agentId, "type", type, "before", before, "limit", limit), null)).m;

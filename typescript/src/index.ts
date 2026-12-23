@@ -7,7 +7,7 @@
  * No dependencies; works wherever fetch and Web Crypto exist (Node 18+, Bun, Deno, Workers).
  */
 
-export const VERSION = "0.2.0";
+export const VERSION = "0.3.0";
 const DEFAULT_BASE_URL = "https://dev.useshoal.com/api/v1";
 
 export type Size = "512mb" | "1gb" | "2gb" | "4gb";
@@ -791,6 +791,18 @@ export class Shoal {
   }
 
   /**
+   * A connect link for live events, good for one minute, to hand to an app or browser: they open it with
+   * streamFromLinks (or @useshoal/react-native) and never see your key. The agent and types are signed into the
+   * link, so it can never receive more.
+   */
+  streamLink(opts: { agentId?: string; types?: string[]; after?: string } = {}) {
+    return this.t.request<StreamLink>("POST", "/stream", {
+      body: clean({ agent_id: opts.agentId, types: opts.types, after: opts.after }),
+      retry: true,
+    });
+  }
+
+  /**
    * The computer for this agent id. The first call creates it, with these options; every later call
    * returns the same computer unchanged. Use computer.update() to change it.
    */
@@ -934,6 +946,24 @@ export async function verifyCallback(
 
 export default Shoal;
 
+export type StreamLink = { url: string; expires_at: string };
+
+/** Asks your backend for a fresh connect link (from shoal.streamLink there), passing on where to pick up. */
+export type LinkSource = (p: { after?: string }) => Promise<string | StreamLink>;
+
+/**
+ * Live events in an app or browser, from links your backend makes, so no key ships in the app. The stream asks
+ * getLink for a new link each time it connects, with the last event id to pick up after.
+ *
+ *     const events = streamFromLinks(async ({ after }) =>
+ *       (await fetch("/my-backend/shoal-link?after=" + (after ?? ""))).json());
+ *     for await (const e of events) show(e);
+ */
+export function streamFromLinks(getLink: LinkSource, opts: Omit<StreamOptions, "agentId" | "types"> & { WebSocket?: WebSocketClass } = {}) {
+  const t = { WebSocket: opts.WebSocket ?? (globalThis as { WebSocket?: WebSocketClass }).WebSocket } as Transport;
+  return new EventStream(t, opts, getLink);
+}
+
 export type StreamOptions = {
   /** Only this agent's computer. */
   agentId?: string;
@@ -970,6 +1000,7 @@ export class EventStream implements AsyncIterable<ShoalEvent> {
   constructor(
     private t: Transport,
     private opts: StreamOptions,
+    private getLink?: LinkSource,
   ) {
     this.agentId = opts.agentId;
     this.types = opts.types;
@@ -1038,10 +1069,17 @@ export class EventStream implements AsyncIterable<ShoalEvent> {
     if (!WS) return this.fail(new ShoalError("No WebSocket available: on Node 18 or 20, pass the ws package's as the WebSocket option."));
     let link: { url: string };
     try {
-      link = await this.t.request("POST", "/stream", {
-        body: clean({ agent_id: this.agentId, types: this.types, after: this.lastEventId }),
-        retry: true,
-      });
+      if (this.getLink) {
+        const got = await this.getLink({ after: this.lastEventId });
+        link = typeof got === "string" ? { url: got } : got;
+        // A link from a backend may not carry where to pick up: add it (the server checks it against the link's scope).
+        if (this.lastEventId && !/[?&]after=/.test(link.url)) link = { url: `${link.url}&after=${encodeURIComponent(this.lastEventId)}` };
+      } else {
+        link = await this.t.request("POST", "/stream", {
+          body: clean({ agent_id: this.agentId, types: this.types, after: this.lastEventId }),
+          retry: true,
+        });
+      }
     } catch (e) {
       // A bad key or filter doesn't get better by trying again.
       if (e instanceof AuthenticationError || e instanceof InvalidRequestError || e instanceof NotFoundError) return this.fail(e);

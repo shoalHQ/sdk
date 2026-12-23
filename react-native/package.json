@@ -1,0 +1,43 @@
+{
+  "name": "@useshoal/react-native",
+  "version": "0.3.0",
+  "description": "Shoal's live events in React Native apps, from links your backend makes: no key in the app.",
+  "license": "MIT",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shoalHQ/sdk.git",
+    "directory": "react-native"
+  },
+  "bugs": {
+    "url": "https://github.com/shoalHQ/sdk/issues"
+  },
+  "homepage": "https://github.com/shoalHQ/sdk/tree/main/react-native",
+  "keywords": [
+    "shoal",
+    "react-native",
+    "expo",
+    "agents",
+    "websocket"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "pretest": "node test/link-sdk.mjs",
+    "test": "npm run build && node --test test/*.test.js"
+  },
+  "peerDependencies": {
+    "@useshoal/sdk": ">=0.3.0",
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.0",
+    "react": "^18.3.0",
+    "typescript": "^5.6.0"
+  }
+}

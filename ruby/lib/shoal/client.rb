@@ -73,6 +73,13 @@ module Shoal
       block ? s.each(&block) : s
     end
 
+    # A connect link for live events, good for one minute, to hand to an app or browser: {"url", "expires_at"}.
+    # The app opens it with the mobile or browser SDK and never sees your key. The agent and types are signed into
+    # the link, so it can never receive more.
+    def stream_link(agent_id: nil, types: nil, after: nil)
+      @t.request("POST", "/stream", body: Shoal.compact(agent_id: agent_id, types: types, after: after), retry_safe: true)
+    end
+
     # A month's usage and cost (YYYY-MM; this month by default). by is nil, "day" or "computer".
     def usage(month = nil, by: nil)
       @t.request("GET", "/usage", query: { month: month, by: by })

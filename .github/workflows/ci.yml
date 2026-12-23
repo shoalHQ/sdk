@@ -95,3 +95,58 @@ jobs:
         working-directory: .
       - run: python3 testserver/drive.py php php/tests/stream_client.php
         working-directory: .
+
+  rust:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: rust } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy }
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: cargo build --example stream_client
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install websockets
+        working-directory: .
+      - run: python3 testserver/drive.py rust/target/debug/examples/stream_client
+        working-directory: .
+
+  react-native:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: react-native } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: npm ci
+        working-directory: typescript
+      - run: npm install --legacy-peer-deps
+      - run: npm test
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install websockets
+        working-directory: .
+      - run: python3 testserver/drive.py node react-native/test/store_client.mjs
+        working-directory: .
+      - run: python3 testserver/drive.py node typescript/test/links_client.mjs
+        working-directory: .
+
+  android:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: android } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - run: gradle test --no-daemon
+
+  swift:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build
+      - run: swift test

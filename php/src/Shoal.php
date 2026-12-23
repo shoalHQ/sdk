@@ -83,6 +83,17 @@ class Shoal
         return new EventStream($this->transport, $agentId, $types, $after, $onConnect ? \Closure::fromCallable($onConnect) : null);
     }
 
+    /**
+     * A connect link for live events, good for one minute, to hand to an app or browser: ['url', 'expires_at'].
+     * The app opens it with the mobile or browser SDK and never sees your key. The agent and types are signed
+     * into the link, so it can never receive more.
+     */
+    public function streamLink(?string $agentId = null, ?array $types = null, ?string $after = null): array
+    {
+        $body = array_filter(['agent_id' => $agentId, 'types' => $types, 'after' => $after], fn($v) => $v !== null && $v !== []);
+        return $this->transport->request('POST', '/stream', $body ?: new \stdClass(), retry: true);
+    }
+
     /** A month's usage and cost. $month is YYYY-MM (null: this month); $by is null, 'day' or 'computer'. */
     public function usage(?string $month = null, ?string $by = null): array
     {

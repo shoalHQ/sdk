@@ -54,6 +54,34 @@ type Stream struct {
 	LastEventID string
 }
 
+// StreamLink is a connect link for live events, to hand to an app or browser.
+type StreamLink struct {
+	URL       string `json:"url"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+// StreamLink makes a connect link for live events, good for one minute, to hand to an app or browser: it opens
+// it with the mobile or browser SDK and never sees your key. The agent and types are signed into the link, so it
+// can never receive more. Any argument may be empty.
+func (c *Client) StreamLink(ctx context.Context, agentID string, types []string, after string) (*StreamLink, error) {
+	body := map[string]any{}
+	if agentID != "" {
+		body["agent_id"] = agentID
+	}
+	if len(types) > 0 {
+		body["types"] = types
+	}
+	if after != "" {
+		body["after"] = after
+	}
+	var link StreamLink
+	yes := true
+	if err := c.do(ctx, request{method: http.MethodPost, path: "/stream", body: body, retry: &yes}, &link); err != nil {
+		return nil, err
+	}
+	return &link, nil
+}
+
 // Stream opens the organization's live events. It connects on the first Next.
 func (c *Client) Stream(ctx context.Context, opts StreamOptions) *Stream {
 	ctx, cancel := context.WithCancel(ctx)

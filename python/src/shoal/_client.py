@@ -344,6 +344,15 @@ class Shoal:
         """
         return EventStream(self._t, agent_id=agent_id, types=types, after=after, on_connect=on_connect)
 
+    async def stream_link(self, *, agent_id: str | None = None, types: list[str] | None = None, after: str | None = None) -> dict[str, Any]:
+        """A connect link for live events, good for one minute, to hand to an app or browser: ``{url, expires_at}``.
+
+        The app opens it with the mobile or browser SDK and never sees your key. The agent and types are signed into
+        the link, so it can never receive more.
+        """
+        body: dict[str, Any] = {k: v for k, v in {"agent_id": agent_id, "types": types, "after": after}.items() if v}
+        return await self._t.request("POST", "/stream", json=body, retry=True)
+
     async def usage(self, month: str | None = None, *, by: Literal["day", "computer"] | None = None) -> dict[str, Any]:
         """A month's usage and cost (YYYY-MM; the current month by default)."""
         return await self._t.request("GET", "/usage", params={"month": month, "by": by})
