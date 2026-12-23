@@ -119,11 +119,7 @@ module Shoal
     def read_exactly(n, timeout)
       buf = +"".b
       while buf.bytesize < n
-        begin
-          chunk = @sock.read_nonblock(n - buf.bytesize, exception: false)
-        rescue OpenSSL::SSL::SSLError, IOError, SystemCallError => e
-          raise ConnectionError, e.message
-        end
+        chunk = @sock.read_nonblock(n - buf.bytesize, exception: false)
         case chunk
         when :wait_readable
           raise ConnectionError, "no message for #{timeout}s" unless IO.select([@sock], nil, nil, timeout)
@@ -136,6 +132,9 @@ module Shoal
         end
       end
       buf
+    rescue OpenSSL::SSL::SSLError, IOError, SystemCallError => e
+      # IOError includes a socket closed by #close from another thread while this one waits on it.
+      raise ConnectionError, e.message
     end
 
     def write_frame(op, payload)

@@ -179,8 +179,8 @@ impl EventStream {
             }
         };
         let url = link.get("url").and_then(Value::as_str).unwrap_or_default().to_string();
-        match timeout(Duration::from_secs(15), tokio_tungstenite::connect_async(url)).await {
-            Ok(Ok((ws, _))) => {
+        match timeout(Duration::from_secs(15), open(&url)).await {
+            Ok(Ok(ws)) => {
                 self.ws = Some(ws);
                 self.pending_filter = false; // the link already carries the filter
                 self.ping.reset();
@@ -195,4 +195,51 @@ impl EventStream {
         tokio::time::sleep(wait).await;
         self.backoff = (self.backoff * 2).min(Duration::from_secs(30));
     }
+}
+
+/// Opens the WebSocket, through HTTPS_PROXY with a CONNECT tunnel when one is set (as reqwest does for the API),
+/// since tungstenite dials directly.
+async fn open(url: &str) -> std::result::Result<Socket, Box<dyn std::error::Error + Send + Sync>> {
+    let u = reqwest::Url::parse(url)?;
+    let host = u.host_str().ok_or("no host")?.to_string();
+    let port = u.port_or_known_default().unwrap_or(443);
+    match proxy_for(&u) {
+        None => Ok(tokio_tungstenite::connect_async(url).await?.0),
+        Some(proxy) => {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let mut tcp = tokio::net::TcpStream::connect(&proxy).await?;
+            tcp.write_all(format!("CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n\r\n").as_bytes()).await?;
+            // Read the proxy's answer up to the blank line, a byte at a time so nothing of the tunnel is eaten.
+            let mut head = Vec::new();
+            let mut b = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                if tcp.read(&mut b).await? == 0 || head.len() > 8192 {
+                    return Err("the proxy closed the tunnel".into());
+                }
+                head.push(b[0]);
+            }
+            let status = String::from_utf8_lossy(&head);
+            if !(status.starts_with("HTTP/1.1 200") || status.starts_with("HTTP/1.0 200")) {
+                return Err(format!("the proxy refused the tunnel to {host}").into());
+            }
+            Ok(tokio_tungstenite::client_async_tls(url, tcp).await?.0)
+        }
+    }
+}
+
+/// The proxy for this address from HTTPS_PROXY / HTTP_PROXY (by scheme), unless NO_PROXY names the host.
+fn proxy_for(u: &reqwest::Url) -> Option<String> {
+    let var = |k: &str| std::env::var(k).or_else(|_| std::env::var(k.to_lowercase())).ok().filter(|v| !v.is_empty());
+    let raw = if u.scheme() == "wss" { var("HTTPS_PROXY") } else { var("HTTP_PROXY") }?;
+    let host = u.host_str()?;
+    if let Some(no) = var("NO_PROXY") {
+        for h in no.split(',').map(str::trim).filter(|h| !h.is_empty()) {
+            let h = h.trim_start_matches('*').trim_start_matches('.');
+            if h == "*" || host == h || host.ends_with(&format!(".{h}")) {
+                return None;
+            }
+        }
+    }
+    let p = reqwest::Url::parse(&raw).ok()?;
+    Some(format!("{}:{}", p.host_str()?, p.port_or_known_default().unwrap_or(80)))
 }

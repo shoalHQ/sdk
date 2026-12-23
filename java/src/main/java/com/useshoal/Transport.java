@@ -26,7 +26,7 @@ class Transport {
         this.base = base.replaceAll("/+$", "");
         this.timeout = timeout;
         this.maxRetries = maxRetries;
-        this.http = http != null ? http : HttpClient.newBuilder().connectTimeout(timeout).build();
+        this.http = http != null ? http : HttpClient.newBuilder().proxy(java.net.ProxySelector.getDefault()).connectTimeout(timeout).build();
     }
 
     Object request(String method, String path, Object body, Map<String, Object> query, Boolean retry) {
