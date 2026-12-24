@@ -1,6 +1,6 @@
 {
   "name": "@useshoal/sdk",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Give each of your AI agents its own computer: the TypeScript SDK for Shoal.",
   "license": "MIT",
   "type": "module",
