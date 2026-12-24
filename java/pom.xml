@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.useshoal</groupId>
   <artifactId>shoal</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
   <name>Shoal</name>
   <description>Give each of your AI agents its own computer.</description>
   <url>https://github.com/shoalHQ/sdk</url>

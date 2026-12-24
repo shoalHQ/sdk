@@ -6,7 +6,7 @@ Give each of your AI agents its own computer. Java 17 or later, no dependencies.
 <dependency>
   <groupId>com.useshoal</groupId>
   <artifactId>shoal</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 ```
 
