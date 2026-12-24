@@ -61,7 +61,8 @@ jobs:
       - working-directory: react-native
         run: |
           for i in $(seq 1 20); do npm view "@useshoal/sdk@$(cat ../VERSION)" version >/dev/null 2>&1 && break; sleep 15; done
-          npm ci && npm run build && npm publish --access public --provenance
+          # npm install, not ci: the lockfile leaves out the peer SDK, whose version moves each release.
+          npm install --no-audit --no-fund && npm run build && npm publish --access public --provenance
         env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
 
   rubygems:
@@ -69,16 +70,15 @@ jobs:
     if: vars.PUBLISH_RUBYGEMS == 'true'
     runs-on: ubuntu-latest
     environment: rubygems
+    permissions:
+      id-token: write # trusted publishing: RubyGems trusts this workflow, so no key and no MFA prompt
     defaults: { run: { working-directory: ruby } }
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
         with: { ruby-version: "3.3" }
-      # A key pasted with a trailing newline breaks the request header, so strip it.
-      - run: |
-          export GEM_HOST_API_KEY="$(printf %s "$KEY" | tr -d '\r\n')"
-          gem build useshoal.gemspec && gem push "useshoal-$(cat ../VERSION).gem"
-        env: { KEY: "${{ secrets.RUBYGEMS_API_KEY }}" }
+      - uses: rubygems/configure-rubygems-credentials@v1.0.0
+      - run: gem build useshoal.gemspec && gem push "useshoal-$(cat ../VERSION).gem"
 
   crates:
     needs: check

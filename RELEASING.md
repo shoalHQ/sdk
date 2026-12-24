@@ -16,7 +16,7 @@ Settings → Secrets and variables → Actions → Variables. Secrets go on the 
 |---|---|---|---|
 | PyPI | `useshoal` | `PUBLISH_PYPI` | none: trusted publishing |
 | npm | `@useshoal/sdk`, `@useshoal/react-native` | `PUBLISH_NPM` | `NPM_TOKEN` |
-| RubyGems | `useshoal` | `PUBLISH_RUBYGEMS` | `RUBYGEMS_API_KEY` |
+| RubyGems | `useshoal` | `PUBLISH_RUBYGEMS` | none: trusted publishing |
 | crates.io | `useshoal` | `PUBLISH_CRATES` | `CARGO_REGISTRY_TOKEN` |
 | Maven Central | `com.useshoal:shoal`, `com.useshoal:shoal-android` | `PUBLISH_MAVEN` | `CENTRAL_USERNAME`, `CENTRAL_PASSWORD`, `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE` |
 | Go | `github.com/shoalHQ/sdk/go` | none | none: read from the tag |
@@ -29,8 +29,9 @@ Settings → Secrets and variables → Actions → Variables. Secrets go on the 
   `sdk`, workflow `release.yml`, environment `pypi`.
 - **npm.** Create the organization `useshoal`. Then make a granular access token with read and write on the
   `@useshoal` scope and save it as `NPM_TOKEN`.
-- **RubyGems.** Turn on multi-factor sign-in, then make an API key with the Push rubygem scope and save it as
-  `RUBYGEMS_API_KEY`.
+- **RubyGems.** In your account, Trusted publishers → Create a pending trusted publisher: gem `useshoal`,
+  repository `shoalHQ/sdk`, workflow `release.yml`, environment `rubygems`. An API key does not work once
+  multi-factor sign-in is on: each push would wait for a security key.
 - **crates.io.** Sign in with GitHub, make an API token with the publish-new and publish-update scopes, and save it
   as `CARGO_REGISTRY_TOKEN`.
 - **Packagist.** Sign in with GitHub and submit `https://github.com/shoalHQ/sdk`. Packagist then picks up each tag.
