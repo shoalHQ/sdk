@@ -552,6 +552,8 @@ export type Message = {
   text: string;
   question?: { id: string; choices: string[] | null; state: "waiting" | "answered" | "expired"; answer: string | null };
   approval?: { id: string; tool: string | null; action: string | null; state: "waiting" | "approved" | "denied" | "expired" };
+  /** On a person's message: the paths of the files it handed the agent, such as a photo. */
+  files?: string[];
 };
 
 /** A run and the runs it carries on from, oldest first. more: earlier runs were left out. */

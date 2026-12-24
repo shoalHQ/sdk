@@ -375,6 +375,8 @@ type Message struct {
 	Text     string           `json:"text"`
 	Question *MessageQuestion `json:"question,omitempty"`
 	Approval *MessageApproval `json:"approval,omitempty"`
+	// Files is set on a person's message: the paths of the files it handed the agent.
+	Files []string `json:"files,omitempty"`
 }
 
 // MessageQuestion is a question the agent asked and how it ended: State is "waiting", "answered" or "expired".

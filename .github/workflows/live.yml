@@ -1,0 +1,67 @@
+name: live
+
+# Runs the Swift and Android SDKs against the real API, by hand only. Each job makes its own computer with Shoal's
+# agent on, runs the SDK's LiveTests with that computer's id, and deletes the computer even when a test fails.
+# Needs the SHOAL_TEST_KEY secret (an API key) and the organization's model key for the provider below.
+
+on:
+  workflow_dispatch:
+    inputs:
+      provider: { description: "Model provider for Shoal's agent", default: "deepseek" }
+      model: { description: "Model", default: "deepseek-flash" }
+
+permissions:
+  contents: read
+
+env:
+  SHOAL_BASE_URL: https://dev.useshoal.com/api/v1
+
+jobs:
+  swift:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make a computer
+        id: pc
+        env: { SHOAL_TEST_KEY: "${{ secrets.SHOAL_TEST_KEY }}" }
+        run: |
+          id="live-swift-${{ github.run_id }}"
+          bash .github/live-computer.sh up "$id" "${{ inputs.provider }}" "${{ inputs.model }}"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - name: Live tests
+        env:
+          SHOAL_TEST_KEY: ${{ secrets.SHOAL_TEST_KEY }}
+          E2E_AGENT: ${{ steps.pc.outputs.id }}
+          E2E_IMAGE: ${{ github.workspace }}/testdata/receipt.png
+        run: swift test --filter LiveTests
+      - name: Delete the computer
+        if: always() && steps.pc.outputs.id
+        env: { SHOAL_TEST_KEY: "${{ secrets.SHOAL_TEST_KEY }}" }
+        run: bash .github/live-computer.sh down "${{ steps.pc.outputs.id }}"
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - name: Make a computer
+        id: pc
+        env: { SHOAL_TEST_KEY: "${{ secrets.SHOAL_TEST_KEY }}" }
+        run: |
+          id="live-android-${{ github.run_id }}"
+          bash .github/live-computer.sh up "$id" "${{ inputs.provider }}" "${{ inputs.model }}"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - name: Live tests
+        working-directory: android
+        env:
+          SHOAL_TEST_KEY: ${{ secrets.SHOAL_TEST_KEY }}
+          E2E_AGENT: ${{ steps.pc.outputs.id }}
+          E2E_IMAGE: ${{ github.workspace }}/testdata/receipt.png
+        run: gradle test --no-daemon --tests 'com.useshoal.android.LiveTest'
+      - name: Delete the computer
+        if: always() && steps.pc.outputs.id
+        env: { SHOAL_TEST_KEY: "${{ secrets.SHOAL_TEST_KEY }}" }
+        run: bash .github/live-computer.sh down "${{ steps.pc.outputs.id }}"

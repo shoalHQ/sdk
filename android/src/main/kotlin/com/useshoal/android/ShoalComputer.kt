@@ -275,6 +275,8 @@ data class ConversationMessage(
     val text: String,
     val question: Question?,
     val approval: Approval?,
+    /** On a person's message: the paths of the files it handed the agent, such as a photo. */
+    val files: List<String> = emptyList(),
 ) {
     /** A question it asked: [state] is "waiting", "answered" or "expired". */
     data class Question(val id: String, val choices: List<String>?, val state: String, val answer: String?)
@@ -301,6 +303,7 @@ data class ConversationMessage(
                     Question(it.optString("id"), c?.let { arr -> List(arr.length()) { i -> arr.getString(i) } }, it.optString("state"), it.str("answer"))
                 },
                 approval = a?.let { Approval(it.optString("id"), it.str("tool"), it.str("action"), it.optString("state")) },
+                files = o.optJSONArray("files")?.let { arr -> List(arr.length()) { i -> arr.getString(i) } } ?: emptyList(),
             )
         }
 

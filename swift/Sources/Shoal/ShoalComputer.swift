@@ -334,6 +334,8 @@ public struct ConversationMessage: Sendable, Identifiable, Equatable {
     public let text: String
     public let question: Question?
     public let approval: Approval?
+    /// On a person's message: the paths of the files it handed the agent, such as a photo.
+    public let files: [String]
 
     /// A question it asked: `state` is "waiting", "answered" or "expired".
     public struct Question: Sendable, Equatable {
@@ -372,6 +374,7 @@ public struct ConversationMessage: Sendable, Identifiable, Equatable {
         } else {
             approval = nil
         }
+        if case .array(let a)? = v["files"] { files = a.compactMap(\.stringValue) } else { files = [] }
     }
 
     static func list(_ v: JSONValue?) -> [ConversationMessage] {
