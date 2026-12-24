@@ -16,7 +16,7 @@ from ._errors import APIConnectionError, NotAvailableError, ShoalError, error_fo
 __all__ = ["Shoal", "Computer", "Secret", "McpServer"]
 
 DEFAULT_BASE_URL = "https://dev.useshoal.com/api/v1"
-VERSION = "0.3.3"
+VERSION = "0.3.4"
 
 
 _UNSET: Any = object()

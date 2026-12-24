@@ -93,7 +93,7 @@ class ShoalComputer(
             val req = Request.Builder()
                 .url(baseUrl + p + query)
                 .header("Authorization", "Bearer ${s.token}")
-                .header("User-Agent", "shoal-android/0.3.3")
+                .header("User-Agent", "shoal-android/0.3.4")
                 .method(method, body?.toString()?.toRequestBody(JSON) ?: if (method == "POST") "{}".toRequestBody(JSON) else null)
                 .build()
             val (status, text) = withContext(Dispatchers.IO) {
