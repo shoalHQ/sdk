@@ -70,8 +70,9 @@ module Shoal
     end
 
     # Send the running agent a message; it reads it at its next step.
-    def message(text)
-      load(t.request("POST", "#{path}/messages", body: { input: text }))
+    # Send the running agent a message, with files on the computer if you like.
+    def message(text = "", files: nil)
+      load(t.request("POST", "#{path}/messages", body: Shoal.compact(input: text, files: files && !files.empty? ? files : nil)))
     end
 
     def cancel
@@ -99,8 +100,8 @@ module Shoal
     end
 
     # Start a new run that carries on from this one's conversation.
-    def follow_up(text)
-      @agent.run(text, continue_from: id)
+    def follow_up(text = "", files: nil)
+      @agent.run(text, continue_from: id, files: files)
     end
 
     def to_h
@@ -189,9 +190,11 @@ module Shoal
       @transport.request("PUT", "#{path}/skills", body: { skills: skills })["skills"]
     end
 
-    # Start a run and return at once. Use run.wait for the answer.
-    def run(input, continue_from: nil)
-      Run.new(self, @transport.request("POST", runs_path, body: Shoal.compact(input: input, continue_from: continue_from)))
+    # Start a run and return at once. Use run.wait for the answer. files: up to 10 paths on the computer (upload them
+    # with pc.files first); images go to models that can see them.
+    def run(input = "", continue_from: nil, files: nil)
+      body = Shoal.compact(input: input, continue_from: continue_from, files: files && !files.empty? ? files : nil)
+      Run.new(self, @transport.request("POST", runs_path, body: body))
     end
 
     # Start a run, wait for it and return the answer. Raises if it fails, times out or waits for an approval.

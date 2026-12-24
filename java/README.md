@@ -43,6 +43,8 @@ agent.configure(Map.of(
 String answer = agent.ask("Summarise today's mail");
 
 Run run = agent.run("Pay the open invoices");
+pc.files().upload("uploads/receipt.png", Files.readAllBytes(Path.of("receipt.png")));  // images and other files
+agent.run("What is the total?", List.of("uploads/receipt.png"));
 run.waitFor();                                       // stops at "question" and "approval" too
 if ("question".equals(run.state())) run.reply(null, "Tuesday");
 if ("approval".equals(run.state())) run.approve();

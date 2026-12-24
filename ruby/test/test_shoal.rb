@@ -15,10 +15,10 @@ class StubTransport < Shoal::Transport
 
   private
 
-  def send_once(method, uri, body)
+  def send_once(method, uri, body, bytes = nil)
     path = uri.path.sub("/api/v1", "")
     query = URI.decode_www_form(uri.query || "").to_h
-    @calls << { method: method, path: path, query: query, body: body && JSON.parse(JSON.generate(body)) }
+    @calls << { method: method, path: path, query: query, body: body && JSON.parse(JSON.generate(body)), bytes: bytes }
     route = @routes["#{method} #{path}"] || [404, { "error" => { "code" => "not_found", "message" => "no route" } }]
     status, out = route.respond_to?(:call) ? route.call(@calls.last) : route
     Res.new(status.to_s, out.nil? ? "" : JSON.generate(out))
@@ -151,5 +151,21 @@ class ShoalTest < Minitest::Test
     assert_equal %w[r1 r2], convo["runs"].map { |r| r["id"] }
     assert_equal "8:30 pm", convo["messages"][1]["question"]["answer"]
     assert_equal "/computers/a1/runs/r2/conversation", t.calls.last[:path]
+  end
+
+  def test_files_and_runs_with_files
+    c, t = client(
+      "PUT /computers/a1/files" => [201, { "path" => "uploads/r.png", "size" => 3 }],
+      "POST /computers/a1/runs" => [201, { "id" => "r1", "state" => "queued" }],
+      "POST /computers/a1/runs/r1/messages" => [200, { "id" => "r1", "state" => "running" }]
+    )
+    pc = c.computer("a1")
+    assert_equal 3, pc.files.upload("uploads/r.png", "png")["size"]
+    assert_equal({ "path" => "uploads/r.png" }, t.calls.last[:query])
+    assert_equal "png", t.calls.last[:bytes]
+    run = pc.agent.run("What is this?", files: ["uploads/r.png"])
+    assert_equal({ "input" => "What is this?", "files" => ["uploads/r.png"] }, t.calls.last[:body])
+    run.message(files: ["uploads/b.png"])
+    assert_equal({ "input" => "", "files" => ["uploads/b.png"] }, t.calls.last[:body])
   end
 end

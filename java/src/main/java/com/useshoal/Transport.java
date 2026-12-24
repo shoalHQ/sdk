@@ -30,20 +30,34 @@ class Transport {
     }
 
     Object request(String method, String path, Object body, Map<String, Object> query, Boolean retry) {
+        byte[] payload = body == null ? null : Json.stringify(body).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return send(method, path, payload, "application/json", query, retry, false);
+    }
+
+    /** Sends bytes as the body, for an upload; the answer is parsed as JSON. */
+    Object bytes(String method, String path, byte[] data, Map<String, Object> query) {
+        return send(method, path, data, "application/octet-stream", query, null, false);
+    }
+
+    /** The answer's body as bytes, for a download. */
+    byte[] raw(String method, String path, Map<String, Object> query) {
+        return (byte[]) send(method, path, null, null, query, null, true);
+    }
+
+    private Object send(String method, String path, byte[] payload, String type, Map<String, Object> query, Boolean retry, boolean raw) {
         boolean safe = retry != null ? retry : Set.of("GET", "PUT", "DELETE").contains(method);
         int attempts = safe ? maxRetries + 1 : 1;
         String url = base + path + queryString(query);
-        String payload = body == null ? null : Json.stringify(body);
         for (int attempt = 0; ; attempt++) {
             HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url))
                     .timeout(timeout)
                     .header("Authorization", "Bearer " + apiKey)
                     .header("User-Agent", "shoal-java/" + Shoal.VERSION);
-            if (payload != null) b.header("Content-Type", "application/json");
-            b.method(method, payload == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(payload));
-            HttpResponse<String> res;
+            if (payload != null) b.header("Content-Type", type);
+            b.method(method, payload == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(payload));
+            HttpResponse<byte[]> res;
             try {
-                res = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+                res = http.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
             } catch (IOException e) {
                 if (attempt + 1 < attempts) { pause(attempt); continue; }
                 throw new ShoalException.Connection("Couldn't reach Shoal: " + e.getMessage());
@@ -57,8 +71,9 @@ class Transport {
                 continue;
             }
             if (status == 204) return null;
+            if (raw && status < 400) return res.body();
             Object parsed = null;
-            String text = res.body();
+            String text = res.body() == null ? null : new String(res.body(), java.nio.charset.StandardCharsets.UTF_8);
             if (text != null && !text.isEmpty()) {
                 try {
                     parsed = Json.parse(text);

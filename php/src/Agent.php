@@ -74,10 +74,13 @@ class Agent
         return $this->t->request('PUT', $this->path . '/skills', ['skills' => $skills])['skills'] ?? [];
     }
 
-    /** Starts a run and returns at once. Use Run::wait() for the answer. */
-    public function run(string $input, ?string $continueFrom = null): Run
+    /**
+     * Starts a run and returns at once. Use Run::wait() for the answer. $files are up to 10 paths on the computer
+     * (upload them with $pc->files() first); images go to models that can see them.
+     */
+    public function run(string $input = '', ?string $continueFrom = null, array $files = []): Run
     {
-        $body = ['input' => $input] + ($continueFrom ? ['continue_from' => $continueFrom] : []);
+        $body = ['input' => $input] + ($continueFrom ? ['continue_from' => $continueFrom] : []) + ($files ? ['files' => array_values($files)] : []);
         return new Run($this, $this->t->request('POST', $this->runsPath, $body));
     }
 
@@ -231,10 +234,11 @@ class Run
         return $this->agent->t->request('GET', $this->path() . '/conversation');
     }
 
-    /** Sends the running agent a message; it reads it at its next step. */
-    public function message(string $text): static
+    /** Sends the running agent a message, with files on the computer if you like; it reads it at its next step. */
+    public function message(string $text = '', array $files = []): static
     {
-        return $this->load($this->agent->t->request('POST', $this->path() . '/messages', ['input' => $text]));
+        $body = ['input' => $text] + ($files ? ['files' => array_values($files)] : []);
+        return $this->load($this->agent->t->request('POST', $this->path() . '/messages', $body));
     }
 
     public function cancel(): static
@@ -283,8 +287,8 @@ class Run
     }
 
     /** Starts a new run that carries on from this one's conversation. */
-    public function followUp(string $text): Run
+    public function followUp(string $text = '', array $files = []): Run
     {
-        return $this->agent->run($text, (string) $this->id);
+        return $this->agent->run($text, (string) $this->id, $files);
     }
 }

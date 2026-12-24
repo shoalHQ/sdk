@@ -8,7 +8,7 @@ function fake(routes) {
   const calls = [];
   const fetch = async (url, init) => {
     const u = new URL(url);
-    const body = init.body ? JSON.parse(init.body) : undefined;
+    const body = !init.body ? undefined : typeof init.body === "string" ? JSON.parse(init.body) : init.body;
     calls.push({ method: init.method, path: u.pathname, query: Object.fromEntries(u.searchParams), body });
     const r = routes[`${init.method} ${u.pathname.replace("/api/v1", "")}`];
     const [status, out] = typeof r === "function" ? r(body, u) : r ?? [404, { error: { code: "not_found", message: "no route" } }];
@@ -136,4 +136,18 @@ test("a computer's MCP servers", async () => {
   assert.equal(calls.at(-1).method, "PUT");
   assert.equal(calls.at(-1).path, "/api/v1/computers/a1/mcp-servers");
   assert.equal((await pc.mcpServers.list())[0].name, "crm");
+});
+
+test("files go up and down, and runs and messages carry them", async () => {
+  const { pc, calls } = await make({
+    "PUT /computers/a1/files": [201, { path: "uploads/r.png", size: 3 }],
+    "POST /computers/a1/runs": [201, { id: "r1", state: "queued" }],
+    "POST /computers/a1/runs/r1/messages": [200, { id: "r1", state: "running" }],
+  });
+  assert.equal((await pc.files.upload("uploads/r.png", new Uint8Array([1, 2, 3]))).size, 3);
+  assert.equal(calls.at(-1).query.path, "uploads/r.png");
+  const run = await pc.agent.run("What is this?", { files: ["uploads/r.png"] });
+  assert.deepEqual(calls.at(-1).body, { input: "What is this?", files: ["uploads/r.png"] });
+  await run.message("", { files: ["uploads/b.png"] });
+  assert.deepEqual(calls.at(-1).body, { input: "", files: ["uploads/b.png"] });
 });

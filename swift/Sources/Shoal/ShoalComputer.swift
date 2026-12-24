@@ -118,7 +118,8 @@ public final class ShoalComputer: @unchecked Sendable {
         }
     }
 
-    func call(_ method: String, _ p: String, query: String = "", body: [String: JSONValue]? = nil) async throws -> JSONValue {
+    /// `bytes`, when given, is sent as the body in place of JSON: an upload.
+    func call(_ method: String, _ p: String, query: String = "", body: [String: JSONValue]? = nil, bytes: Data? = nil) async throws -> JSONValue {
         var renewed = false
         while true {
             let s = try await sessionNow()
@@ -127,7 +128,10 @@ public final class ShoalComputer: @unchecked Sendable {
             req.httpMethod = method
             req.setValue("Bearer \(s.token)", forHTTPHeaderField: "Authorization")
             req.setValue("shoal-swift/0.3.6", forHTTPHeaderField: "User-Agent")
-            if let body {
+            if let bytes {
+                req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+                req.httpBody = bytes
+            } else if let body {
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.httpBody = try JSONEncoder().encode(body)
             } else if method == "POST" {
@@ -151,6 +155,21 @@ public final class ShoalComputer: @unchecked Sendable {
         }
     }
 
+    /// Upload a file for the agent, such as a photo the person took. A session writes under `uploads/` only, and
+    /// can't read the computer's files.
+    public var files: Files { Files(computer: self) }
+
+    public struct Files: Sendable {
+        let computer: ShoalComputer
+
+        /// Writes `data` to `path` (under `uploads/`), up to 25 MB, then hand the path to `agent.run(_:files:)`.
+        @discardableResult
+        public func upload(_ path: String, data: Data) async throws -> JSONValue {
+            let q = path.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+?#"))) ?? path
+            return try await computer.call("PUT", computer.path + "/files", query: "?path=" + q, bytes: data)
+        }
+    }
+
     /// Shoal's agent loop on one computer.
     public struct Agent: Sendable {
         let computer: ShoalComputer
@@ -161,9 +180,12 @@ public final class ShoalComputer: @unchecked Sendable {
         }
 
         /// Starts a run and returns at once.
-        public func run(_ input: String, continueFrom: String? = nil) async throws -> Run {
+        /// Starts a run and returns at once. `files` are up to 10 paths on the computer, such as a photo uploaded with
+        /// `files.upload`; images go to models that can see them.
+        public func run(_ input: String = "", files: [String] = [], continueFrom: String? = nil) async throws -> Run {
             var body: [String: JSONValue] = ["input": .string(input)]
             if let continueFrom { body["continue_from"] = .string(continueFrom) }
+            if !files.isEmpty { body["files"] = .array(files.map(JSONValue.string)) }
             return Run(computer: computer, data: try await computer.call("POST", computer.path + "/runs", body: body))
         }
 
@@ -246,8 +268,10 @@ public final class ShoalComputer: @unchecked Sendable {
         }
 
         /// Sends the running agent a message; it reads it at its next step.
-        public mutating func message(_ text: String) async throws {
-            data = try await computer.call("POST", runPath + "/messages", body: ["input": .string(text)])
+        public mutating func message(_ text: String = "", files: [String] = []) async throws {
+            var body: [String: JSONValue] = ["input": .string(text)]
+            if !files.isEmpty { body["files"] = .array(files.map(JSONValue.string)) }
+            data = try await computer.call("POST", runPath + "/messages", body: body)
         }
 
         public mutating func cancel() async throws {
@@ -282,8 +306,8 @@ public final class ShoalComputer: @unchecked Sendable {
         }
 
         /// Starts a new run that carries on from this one's conversation.
-        public func followUp(_ text: String) async throws -> Run {
-            try await computer.agent.run(text, continueFrom: id)
+        public func followUp(_ text: String = "", files: [String] = []) async throws -> Run {
+            try await computer.agent.run(text, files: files, continueFrom: id)
         }
     }
 }

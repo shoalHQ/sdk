@@ -124,6 +124,10 @@ class Transport {
       body?: unknown;
       query?: Record<string, string | number | undefined>;
       retry?: boolean;
+      /** Bytes to send as the body, in place of JSON. */
+      bytes?: Uint8Array | ArrayBuffer | Blob;
+      /** Answer with the body's bytes instead of parsing JSON. */
+      raw?: boolean;
     } = {},
   ): Promise<T> {
     const retry = opts.retry ?? ["GET", "PUT", "DELETE"].includes(method);
@@ -147,9 +151,11 @@ class Transport {
             "user-agent": `shoal-typescript/${VERSION}`,
             ...(opts.body !== undefined
               ? { "content-type": "application/json" }
-              : {}),
+              : opts.bytes !== undefined
+                ? { "content-type": "application/octet-stream" }
+                : {}),
           },
-          body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+          body: opts.body !== undefined ? JSON.stringify(opts.body) : (opts.bytes as BodyInit | undefined),
           signal: AbortSignal.timeout(this.timeout),
         });
       } catch (e) {
@@ -166,6 +172,7 @@ class Transport {
         continue;
       }
       if (res.status === 204) return undefined as T;
+      if (opts.raw && res.status < 400) return new Uint8Array(await res.arrayBuffer()) as T;
       const text = await res.text();
       let body: unknown = text;
       try {
@@ -360,6 +367,8 @@ export class Computer implements ComputerData {
    * agent is connected, and Shoal's agent calls them too. Header values may use {{secret:NAME}}.
    */
   readonly mcpServers: McpServers;
+  /** This computer's files: upload(path, data) and download(path). */
+  readonly files: Files;
 
   constructor(
     private readonly t: Transport,
@@ -370,6 +379,7 @@ export class Computer implements ComputerData {
     this.secrets = new Secrets(t, `${this.path}/secrets`);
     this.agent = new Agent(t, this.path);
     this.mcpServers = new McpServers(t, `${this.path}/mcp-servers`);
+    this.files = new Files(t, `${this.path}/files`);
   }
 
   private get path() {
@@ -641,8 +651,11 @@ export class Run implements RunData {
     return this.t.request<Conversation>("GET", `${this.path}/conversation`);
   }
   /** Send the running agent a message; it reads it at its next step. */
-  async message(text: string) {
-    return this.load(await this.t.request<RunData>("POST", `${this.path}/messages`, { body: { input: text } }));
+  /** Send the running agent a message, with files on the computer if you like; it reads it at its next step. */
+  async message(text = "", opts: { files?: string[] } = {}) {
+    return this.load(
+      await this.t.request<RunData>("POST", `${this.path}/messages`, { body: clean({ input: text, files: opts.files?.length ? opts.files : undefined }) }),
+    );
   }
   async cancel() {
     return this.load(await this.t.request<RunData>("POST", `${this.path}/cancel`));
@@ -679,11 +692,31 @@ export class Run implements RunData {
     );
   }
   /** Start a new run that carries on from this one's conversation. */
-  followUp(text: string) {
-    return this.agent.run(text, { continueFrom: this.id });
+  followUp(text = "", opts: { files?: string[] } = {}) {
+    return this.agent.run(text, { continueFrom: this.id, files: opts.files });
   }
   toJSON(): RunData {
     return { ...(this as unknown as RunData) };
+  }
+}
+
+/**
+ * A computer's files: upload bytes, download them. Upload an image, then hand it to the agent with
+ * `agent.run(text, { files: [path] })`. With a computer session an app can upload under uploads/ only, and not download.
+ */
+export class Files {
+  constructor(
+    private readonly t: Transport,
+    private readonly path: string,
+  ) {
+    Object.defineProperty(this, "t", { enumerable: false });
+  }
+  /** Write `data` to `path` on the computer, making folders as needed; up to 25 MB. */
+  upload(path: string, data: Uint8Array | ArrayBuffer | Blob) {
+    return this.t.request<{ path: string; size: number }>("PUT", this.path, { query: { path }, bytes: data });
+  }
+  download(path: string) {
+    return this.t.request<Uint8Array>("GET", this.path, { query: { path }, raw: true });
   }
 }
 
@@ -765,9 +798,13 @@ export class Agent {
     return this.transport.request<void>("DELETE", this.path);
   }
   /** Start a run and return at once. Use `await run.wait()` for the answer. */
-  async run(input: string, opts: { continueFrom?: string } = {}) {
+  /**
+   * Start a run and return at once; `await run.wait()` for the answer. `files` are up to 10 paths on the computer
+   * (upload them with pc.files first); images go to models that can see them.
+   */
+  async run(input = "", opts: { continueFrom?: string; files?: string[] } = {}) {
     const data = await this.transport.request<RunData>("POST", this.runsPath, {
-      body: clean({ input, continue_from: opts.continueFrom }),
+      body: clean({ input, continue_from: opts.continueFrom, files: opts.files?.length ? opts.files : undefined }),
     });
     return new Run(this, data);
   }
@@ -1089,6 +1126,8 @@ class SessionTransport extends Transport {
  */
 export class AppComputer {
   readonly agent: Agent;
+  /** Upload a file under uploads/ for the agent, such as a photo the person took. A session can't download. */
+  readonly files: Files;
   private t: SessionTransport;
 
   constructor(
@@ -1101,6 +1140,7 @@ export class AppComputer {
     this.t = new SessionTransport(getSession, opts.baseUrl ?? env("SHOAL_BASE_URL") ?? DEFAULT_BASE_URL, opts.timeout ?? 30_000, fetcher.bind(globalThis));
     this.t.WebSocket = opts.WebSocket ?? (globalThis as { WebSocket?: WebSocketClass }).WebSocket;
     this.agent = new Agent(this.t, `/computers/${encodeURIComponent(agentId)}`);
+    this.files = new Files(this.t, `/computers/${encodeURIComponent(agentId)}/files`);
   }
 
   /** The computer's fields (without its long-lived keys). */

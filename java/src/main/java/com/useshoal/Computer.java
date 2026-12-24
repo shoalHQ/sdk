@@ -36,6 +36,9 @@ public final class Computer {
     /** This computer's secrets. Organization-wide ones show up in list() too. */
     public Secrets secrets() { return new Secrets(t, path() + "/secrets"); }
 
+    /** This computer's files: upload(path, data) and download(path). */
+    public ComputerFiles files() { return new ComputerFiles(t, path() + "/files"); }
+
     /** The agent Shoal runs on this computer: its settings, skills and runs. */
     public Agent agent() { return new Agent(t, path()); }
 

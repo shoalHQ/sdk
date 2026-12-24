@@ -86,7 +86,8 @@ class ShoalComputer(
         getSession.session().also { session = it }
     }
 
-    internal suspend fun call(method: String, p: String, body: JSONObject?, query: String = ""): JSONObject {
+    /** [bytes], when given, is sent as the body in place of JSON: an upload. */
+    internal suspend fun call(method: String, p: String, body: JSONObject?, query: String = "", bytes: ByteArray? = null): JSONObject {
         var renewed = false
         while (true) {
             val s = current()
@@ -94,7 +95,12 @@ class ShoalComputer(
                 .url(baseUrl + p + query)
                 .header("Authorization", "Bearer ${s.token}")
                 .header("User-Agent", "shoal-android/0.3.6")
-                .method(method, body?.toString()?.toRequestBody(JSON) ?: if (method == "POST") "{}".toRequestBody(JSON) else null)
+                .method(
+                    method,
+                    bytes?.toRequestBody(OCTETS)
+                        ?: body?.toString()?.toRequestBody(JSON)
+                        ?: if (method == "POST") "{}".toRequestBody(JSON) else null,
+                )
                 .build()
             val (status, text) = withContext(Dispatchers.IO) {
                 client.newCall(req).execute().use { it.code to (it.body?.string() ?: "") }
@@ -123,9 +129,14 @@ class ShoalComputer(
         suspend fun get(): JSONObject = call("GET", "$path/agent", null)
 
         /** Starts a run and returns at once. */
-        suspend fun run(input: String, continueFrom: String? = null): Run {
+        /**
+         * Starts a run and returns at once. [files] are up to 10 paths on the computer, such as a photo uploaded with
+         * [files]; images go to models that can see them.
+         */
+        suspend fun run(input: String = "", files: List<String> = emptyList(), continueFrom: String? = null): Run {
             val body = JSONObject().put("input", input)
             if (continueFrom != null) body.put("continue_from", continueFrom)
+            if (files.isNotEmpty()) body.put("files", JSONArray(files))
             return Run(call("POST", "$path/runs", body))
         }
 
@@ -200,7 +211,11 @@ class ShoalComputer(
         }
 
         /** Sends the running agent a message; it reads it at its next step. */
-        suspend fun message(text: String): Run = apply { data = call("POST", "$runPath/messages", JSONObject().put("input", text)) }
+        suspend fun message(text: String = "", files: List<String> = emptyList()): Run = apply {
+            val body = JSONObject().put("input", text)
+            if (files.isNotEmpty()) body.put("files", JSONArray(files))
+            data = call("POST", "$runPath/messages", body)
+        }
 
         suspend fun cancel(): Run = apply { data = call("POST", "$runPath/cancel", null) }
 
@@ -230,11 +245,20 @@ class ShoalComputer(
         }
 
         /** Starts a new run that carries on from this one's conversation. */
-        suspend fun followUp(text: String): Run = agent.run(text, id)
+        suspend fun followUp(text: String = "", files: List<String> = emptyList()): Run = agent.run(text, files, id)
+    }
+
+    /** Upload a file for the agent, such as a photo the person took. A session writes under uploads/ only. */
+    val files = Files()
+
+    inner class Files internal constructor() {
+        /** Writes [data] to [path] (under uploads/), up to 25 MB; then hand the path to `agent.run(..., files = ...)`. */
+        suspend fun upload(path: String, data: ByteArray): JSONObject = call("PUT", this@ShoalComputer.path + "/files", null, "?path=${enc(path)}", data)
     }
 
     private companion object {
         val JSON = "application/json".toMediaType()
+        val OCTETS = "application/octet-stream".toMediaType()
         fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
     }
 }

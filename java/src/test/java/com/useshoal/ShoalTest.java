@@ -45,7 +45,8 @@ public final class ShoalTest {
         srv.createContext("/", ex -> {
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             String path = ex.getRequestURI().getPath().replaceFirst("^/api/v1", "");
-            Call c = new Call(ex.getRequestMethod(), path, ex.getRequestURI().getQuery(), body.isEmpty() ? null : Json.parse(body));
+            boolean bytes = "application/octet-stream".equals(ex.getRequestHeaders().getFirst("Content-Type"));
+            Call c = new Call(ex.getRequestMethod(), path, ex.getRequestURI().getQuery(), body.isEmpty() ? null : bytes ? body : Json.parse(body));
             calls.add(c);
             var h = routes.get(c.method() + " " + path);
             Answer a = h == null ? new Answer(404, Map.of("error", Map.of("code", "not_found", "message", "no route"))) : h.apply(c, calls);
@@ -200,6 +201,23 @@ public final class ShoalTest {
         // JSON round trip
         Object j = Json.parse("{\"a\":[1,2.5,\"x\\n\\u00e9\",true,null],\"b\":{}}");
         check(Json.stringify(j).equals("{\"a\":[1,2.5,\"x\\né\",true,null],\"b\":{}}"), "json round trip: " + Json.stringify(j));
+
+        // Files: upload and download, and runs and messages that carry files
+        {
+            List<Call> calls = new ArrayList<>();
+            Shoal s = serve(Map.of(
+                    "POST /computers", fixed(200, PC),
+                    "PUT /computers/a1/files", fixed(201, Map.of("path", "uploads/r.png", "size", 3)),
+                    "POST /computers/a1/runs", fixed(201, Map.of("id", "r1", "state", "queued")),
+                    "POST /computers/a1/runs/r1/messages", fixed(200, Map.of("id", "r1", "state", "running"))), calls);
+            Computer pc = s.computer("a1");
+            check(((Number) pc.files().upload("uploads/r.png", "png".getBytes(StandardCharsets.UTF_8)).get("size")).intValue() == 3, "upload");
+            check("png".equals(calls.get(calls.size() - 1).body()) && calls.get(calls.size() - 1).query().contains("uploads/r.png"), "upload sends the bytes");
+            Run run = pc.agent().run("What is this?", List.of("uploads/r.png"));
+            check(((Map<?, ?>) calls.get(calls.size() - 1).body()).get("files").equals(List.of("uploads/r.png")), "run carries files");
+            run.message("", List.of("uploads/b.png"));
+            check(((Map<?, ?>) calls.get(calls.size() - 1).body()).get("files").equals(List.of("uploads/b.png")), "message carries files");
+        }
 
         System.out.println(failures == 0 ? "all tests passed" : failures + " failed");
         System.exit(failures == 0 ? 0 : 1);

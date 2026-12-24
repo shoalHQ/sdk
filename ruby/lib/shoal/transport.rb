@@ -12,7 +12,8 @@ module Shoal
       @max_retries = max_retries
     end
 
-    def request(method, path, body: nil, query: nil, retry_safe: nil)
+    # bytes: a String sent as the body in place of JSON. raw: answer with the body as it is, not parsed.
+    def request(method, path, body: nil, query: nil, retry_safe: nil, bytes: nil, raw: false)
       retry_safe = %w[GET PUT DELETE].include?(method) if retry_safe.nil?
       attempts = retry_safe ? @max_retries + 1 : 1
       uri = URI("#{@base}#{path}")
@@ -21,7 +22,7 @@ module Shoal
       attempt = 0
       loop do
         begin
-          res = send_once(method, uri, body)
+          res = send_once(method, uri, body, bytes)
         rescue Timeout::Error, SystemCallError, IOError, OpenSSL::SSL::SSLError, SocketError => e
           attempt += 1
           if attempt < attempts
@@ -37,6 +38,8 @@ module Shoal
           next
         end
         return nil if status == 204
+        return res.body.to_s.b if raw && status < 400
+
         parsed = begin
           res.body.nil? || res.body.empty? ? nil : JSON.parse(res.body)
         rescue JSON::ParserError
@@ -49,15 +52,18 @@ module Shoal
 
     private
 
-    def send_once(method, uri, body)
+    def send_once(method, uri, body, bytes = nil)
       http = Net::HTTP.new(uri.host, uri.port)
       http.use_ssl = uri.scheme == "https"
       http.open_timeout = @timeout
       http.read_timeout = @timeout
-      req = Net::HTTPGenericRequest.new(method, !body.nil?, true, uri.request_uri)
+      req = Net::HTTPGenericRequest.new(method, !body.nil? || !bytes.nil?, true, uri.request_uri)
       req["Authorization"] = "Bearer #{@api_key}"
       req["User-Agent"] = "shoal-ruby/#{VERSION}"
-      unless body.nil?
+      if !bytes.nil?
+        req["Content-Type"] = "application/octet-stream"
+        req.body = bytes.b
+      elsif !body.nil?
         req["Content-Type"] = "application/json"
         req.body = JSON.generate(body)
       end

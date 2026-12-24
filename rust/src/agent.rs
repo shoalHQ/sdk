@@ -71,10 +71,23 @@ impl Agent {
         self.start(input, None).await
     }
 
+    /// Starts a run with files: up to 10 paths on the computer (upload them with [`crate::Computer::files`] first).
+    /// Images go to models that can see them.
+    pub async fn run_with(&self, input: &str, files: &[&str]) -> Result<Run> {
+        self.start_with(input, None, files).await
+    }
+
     async fn start(&self, input: &str, continue_from: Option<&str>) -> Result<Run> {
+        self.start_with(input, continue_from, &[]).await
+    }
+
+    async fn start_with(&self, input: &str, continue_from: Option<&str>, files: &[&str]) -> Result<Run> {
         let mut body = json!({ "input": input });
         if let Some(c) = continue_from {
             body["continue_from"] = json!(c);
+        }
+        if !files.is_empty() {
+            body["files"] = json!(files);
         }
         let data = self.t.request(Method::POST, &self.runs, Some(&body), &[], None).await?;
         Ok(Run { agent: self.clone(), data })
@@ -205,6 +218,11 @@ impl Run {
         self.post("/messages", Some(json!({ "input": text }))).await
     }
 
+    /// Sends the running agent a message with files on the computer.
+    pub async fn message_with(&mut self, text: &str, files: &[&str]) -> Result<()> {
+        self.post("/messages", Some(json!({ "input": text, "files": files }))).await
+    }
+
     pub async fn cancel(&mut self) -> Result<()> {
         self.post("/cancel", None).await
     }
@@ -255,5 +273,10 @@ impl Run {
     /// Starts a new run that carries on from this one's conversation.
     pub async fn follow_up(&self, text: &str) -> Result<Run> {
         self.agent.start(text, Some(self.id())).await
+    }
+
+    /// Starts a new run that carries on from this one, with files on the computer.
+    pub async fn follow_up_with(&self, text: &str, files: &[&str]) -> Result<Run> {
+        self.agent.start_with(text, Some(self.id()), files).await
     }
 }

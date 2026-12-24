@@ -268,3 +268,25 @@ func TestRunAsConversation(t *testing.T) {
 		t.Fatalf("last call %s", last.Path)
 	}
 }
+
+func TestFilesAndRunsWithFiles(t *testing.T) {
+	c, calls := stub(t, map[string]func(map[string]any, *http.Request) (int, any){
+		"POST /computers":                     fixed(200, pcJSON),
+		"PUT /computers/a1/files":             fixed(201, map[string]any{"path": "uploads/r.png", "size": 3}),
+		"POST /computers/a1/runs":             fixed(201, map[string]any{"id": "r1", "state": "queued"}),
+		"POST /computers/a1/runs/r1/messages": fixed(200, map[string]any{"id": "r1", "state": "running"}),
+	})
+	ctx := context.Background()
+	pc, _ := c.Computer(ctx, "a1", nil)
+	info, err := pc.Files().Upload(ctx, "uploads/r.png", []byte("png"))
+	if err != nil || info.Size != 3 || (*calls)[1].Query != "path=uploads%2Fr.png" {
+		t.Fatalf("upload: %v %+v %+v", err, info, (*calls)[1])
+	}
+	run, err := pc.Agent().RunWith(ctx, RunInput{Input: "What is this?", Files: []string{"uploads/r.png"}})
+	if err != nil || (*calls)[2].Body["files"].([]any)[0] != "uploads/r.png" {
+		t.Fatalf("run: %v %+v", err, (*calls)[2])
+	}
+	if err := run.MessageWith(ctx, "", []string{"uploads/b.png"}); err != nil || (*calls)[3].Body["files"].([]any)[0] != "uploads/b.png" {
+		t.Fatalf("message: %v %+v", err, (*calls)[3])
+	}
+}

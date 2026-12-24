@@ -17,12 +17,14 @@ class StubTransport extends Transport
         parent::__construct('sk_test', 'https://shoal.test/api/v1', 5, 0);
     }
 
-    protected function send(string $method, string $url, ?string $payload): array
+    protected function send(string $method, string $url, ?string $payload, string $type = 'application/json'): array
     {
         $u = parse_url($url);
         $path = substr($u['path'], strlen('/api/v1'));
         parse_str($u['query'] ?? '', $query);
-        $call = ['method' => $method, 'path' => $path, 'query' => $query, 'body' => $payload === null ? null : json_decode($payload, true)];
+        $bytes = $type === 'application/octet-stream';
+        $call = ['method' => $method, 'path' => $path, 'query' => $query, 'bytes' => $bytes ? $payload : null,
+            'body' => $payload === null || $bytes ? null : json_decode($payload, true)];
         $this->calls[] = $call;
         $h = $this->routes["$method $path"] ?? null;
         [$status, $body] = $h === null ? [404, ['error' => ['code' => 'not_found', 'message' => 'no route']]] : (is_callable($h) ? $h($call) : $h);
@@ -173,6 +175,21 @@ foreach ([$sign($now, 'whsec_other'), $sign($now - 600_000, 'whsec_test'), null,
 // No key
 putenv('SHOAL_API_KEY');
 throws(ShoalException::class, fn() => new Shoal(), 'missing key');
+
+// Files: upload and download, and runs and messages that carry files
+$t = new StubTransport([
+    'POST /computers' => [200, $pc],
+    'PUT /computers/a1/files' => [201, ['path' => 'uploads/r.png', 'size' => 3]],
+    'POST /computers/a1/runs' => [201, ['id' => 'r1', 'state' => 'queued']],
+    'POST /computers/a1/runs/r1/messages' => [200, ['id' => 'r1', 'state' => 'running']],
+]);
+$computer = (new Shoal(transport: $t))->computer('a1');
+check($computer->files()->upload('uploads/r.png', 'png')['size'] === 3, 'upload');
+check(end($t->calls)['query'] === ['path' => 'uploads/r.png'] && end($t->calls)['bytes'] === 'png', 'upload sends the bytes');
+$run = $computer->agent()->run('What is this?', null, ['uploads/r.png']);
+check(end($t->calls)['body'] === ['input' => 'What is this?', 'files' => ['uploads/r.png']], 'run carries files');
+$run->message('', ['uploads/b.png']);
+check(end($t->calls)['body'] === ['input' => '', 'files' => ['uploads/b.png']], 'message carries files');
 
 echo $failures === 0 ? "all tests passed\n" : "$failures failed\n";
 exit($failures === 0 ? 0 : 1);

@@ -137,6 +137,9 @@ type request struct {
 	query  url.Values
 	body   any
 	retry  *bool
+	// bytes, when set, is sent as the body in place of JSON; rawOut, when set, receives the answer's bytes.
+	bytes  []byte
+	rawOut *[]byte
 }
 
 // do sends a request and decodes a JSON answer into out (when out is not nil).
@@ -154,7 +157,10 @@ func (c *Client) do(ctx context.Context, r request, out any) error {
 		u += "?" + r.query.Encode()
 	}
 	var payload []byte
-	if r.body != nil {
+	contentType := "application/json"
+	if r.bytes != nil {
+		payload, contentType = r.bytes, "application/octet-stream"
+	} else if r.body != nil {
 		var err error
 		if payload, err = json.Marshal(r.body); err != nil {
 			return err
@@ -172,7 +178,7 @@ func (c *Client) do(ctx context.Context, r request, out any) error {
 		req.Header.Set("Authorization", "Bearer "+c.apiKey)
 		req.Header.Set("User-Agent", "shoal-go/"+Version)
 		if payload != nil {
-			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Content-Type", contentType)
 		}
 		res, err := c.http.Do(req)
 		if err != nil {
@@ -195,6 +201,10 @@ func (c *Client) do(ctx context.Context, r request, out any) error {
 		}
 		if res.StatusCode >= 400 {
 			return errorFor(res.StatusCode, data)
+		}
+		if r.rawOut != nil {
+			*r.rawOut = data
+			return nil
 		}
 		if out == nil || res.StatusCode == 204 || len(data) == 0 {
 			return nil

@@ -110,7 +110,15 @@ public final class Run {
     }
 
     public Run message(String text) {
-        return load(agent.t.request("POST", path() + "/messages", Map.of("input", text), null, null));
+        return message(text, List.of());
+    }
+
+    /** Sends the running agent a message with files on the computer. */
+    public Run message(String text, List<String> files) {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("input", text == null ? "" : text);
+        if (files != null && !files.isEmpty()) body.put("files", files);
+        return load(agent.t.request("POST", path() + "/messages", body, null, null));
     }
 
     public Run cancel() {
@@ -153,5 +161,10 @@ public final class Run {
     /** Starts a new run that carries on from this one's conversation. */
     public Run followUp(String text) {
         return agent.run(text, id());
+    }
+
+    /** Starts a new run that carries on from this one, with files on the computer. */
+    public Run followUp(String text, List<String> files) {
+        return agent.run(text, id(), files);
     }
 }

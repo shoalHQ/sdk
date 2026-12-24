@@ -53,6 +53,12 @@ class Computer
         return '/computers/' . rawurlencode((string) ($this->data['agent_id'] ?? ''));
     }
 
+    /** This computer's files: upload($path, $data) and download($path). */
+    public function files(): Files
+    {
+        return new Files($this->t, $this->path() . '/files');
+    }
+
     /** The agent Shoal runs on this computer: its settings, skills and runs. */
     public function agent(): Agent
     {

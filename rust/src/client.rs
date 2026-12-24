@@ -72,6 +72,49 @@ impl Transport {
     }
 }
 
+impl Transport {
+    /// A request whose body, when given, is bytes rather than JSON, answering the body's bytes: for files.
+    pub(crate) async fn bytes(&self, method: Method, path: &str, body: Option<Vec<u8>>, query: &[(&str, String)]) -> Result<Vec<u8>> {
+        let attempts = self.0.max_retries + 1;
+        let url = format!("{}{}", self.0.base, path);
+        let mut attempt = 0;
+        loop {
+            let mut req = self
+                .0
+                .http
+                .request(method.clone(), &url)
+                .query(query)
+                .bearer_auth(&self.0.api_key)
+                .header("User-Agent", format!("shoal-rust/{VERSION}"));
+            if let Some(b) = &body {
+                req = req.header("Content-Type", "application/octet-stream").body(b.clone());
+            }
+            let res = match req.send().await {
+                Ok(r) => r,
+                Err(e) => {
+                    attempt += 1;
+                    if attempt < attempts {
+                        pause(attempt).await;
+                        continue;
+                    }
+                    return Err(Error::new(ErrorKind::Connection, format!("Couldn't reach Shoal: {e}")));
+                }
+            };
+            let status = res.status().as_u16();
+            if matches!(status, 429 | 500 | 502 | 504) && attempt + 1 < attempts {
+                attempt += 1;
+                pause(attempt).await;
+                continue;
+            }
+            let data = res.bytes().await.map(|b| b.to_vec()).unwrap_or_default();
+            if status >= 400 {
+                return Err(Error::from_response(status, serde_json::from_slice(&data).ok()));
+            }
+            return Ok(data);
+        }
+    }
+}
+
 async fn pause(attempt: u32) {
     let ms = (500u64 << attempt.min(4)).min(8000) as f64 * (0.5 + rand::random::<f64>() / 2.0);
     tokio::time::sleep(Duration::from_millis(ms as u64)).await;

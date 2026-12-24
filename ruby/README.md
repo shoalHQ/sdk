@@ -27,6 +27,8 @@ agent.set_skills([{ name: "reply-style", content: "Sign replies as Acme Support.
 run = agent.run("File the receipts that arrived today")
 run.events { |step| puts "#{step["kind"]} #{step["text"]}" }   # optional: watch it work
 puts run.wait.answer
+pc.files.upload("uploads/receipt.png", File.binread("receipt.png"))           # images and other files
+agent.run("What is the total?", files: ["uploads/receipt.png"])
 run.messages.each { |m| puts "#{m["from"]}: #{m["text"]}" }       # the conversation: what a person should see
 
 puts agent.ask("How many receipts are filed?")                 # run and wait in one call

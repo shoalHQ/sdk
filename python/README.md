@@ -27,6 +27,9 @@ run = await pc.agent.run("File the receipts that arrived today")
 async for step in run.events():       # optional: watch it work
     print(step["kind"], step.get("text", ""))
 print((await run.wait()).answer)
+
+await pc.files.upload("uploads/receipt.png", open("receipt.png", "rb").read())   # images and other files
+run = await pc.agent.run("What is the total?", files=["uploads/receipt.png"])
 for m in await run.messages():       # the conversation: what a person should see
     print(m["from"], m["text"])
 

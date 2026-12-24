@@ -21,6 +21,23 @@ module Shoal
   end
 
   # One agent's computer. Get it with Client#computer.
+  # A computer's files: upload bytes, download them. Upload an image, then hand it to the agent with run(files: [...]).
+  class Files
+    def initialize(transport, base)
+      @t = transport
+      @base = base
+    end
+
+    # Write data (a String of bytes) to path on the computer, making folders as needed; up to 25 MB.
+    def upload(path, data)
+      @t.request("PUT", @base, query: { path: path }, bytes: data.to_s)
+    end
+
+    def download(path)
+      @t.request("GET", @base, query: { path: path }, raw: true)
+    end
+  end
+
   class Computer
     FIELDS = %w[id agent_id status last_active_at blueprint image_version upgrade_available labels internet
                 mail_allow storage_bytes metadata mcp_url mcp_key rap_url callback_url addresses
@@ -46,6 +63,11 @@ module Shoal
     # The agent Shoal runs on this computer: its settings, skills and runs.
     def agent
       Agent.new(@t, path)
+    end
+
+    # This computer's files: upload(path, data) and download(path).
+    def files
+      Files.new(@t, "#{path}/files")
     end
 
     # This computer's remote MCP servers, each with its last check. Code mode reaches them with mcp.tools() and

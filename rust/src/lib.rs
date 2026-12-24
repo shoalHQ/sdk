@@ -214,6 +214,25 @@ pub struct Computer {
     pub data: ComputerData,
 }
 
+/// A computer's files: upload bytes, download them. Upload an image, then hand it to the agent with
+/// [`Agent::run_with`].
+pub struct Files {
+    t: Transport,
+    path: String,
+}
+
+impl Files {
+    /// Writes `data` to `path` on the computer, making folders as needed; up to 25 MB. `{ path, size }`.
+    pub async fn upload(&self, path: &str, data: Vec<u8>) -> Result<Value> {
+        let out = self.t.bytes(Method::PUT, &self.path, Some(data), &[("path", path.to_string())]).await?;
+        serde_json::from_slice(&out).map_err(|e| Error::new(ErrorKind::Api, format!("Unexpected answer from Shoal: {e}")))
+    }
+
+    pub async fn download(&self, path: &str) -> Result<Vec<u8>> {
+        self.t.bytes(Method::GET, &self.path, None, &[("path", path.to_string())]).await
+    }
+}
+
 impl std::ops::Deref for Computer {
     type Target = ComputerData;
     fn deref(&self) -> &ComputerData {
@@ -233,6 +252,11 @@ impl Computer {
     /// This computer's secrets. Organization-wide ones show up in list too.
     pub fn secrets(&self) -> Secrets {
         Secrets { t: self.t.clone(), base: format!("{}/secrets", self.path()) }
+    }
+
+    /// This computer's files: upload and download.
+    pub fn files(&self) -> Files {
+        Files { t: self.t.clone(), path: format!("{}/files", self.path()) }
     }
 
     /// The agent Shoal runs on this computer: its settings, skills and runs.

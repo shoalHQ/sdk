@@ -31,6 +31,8 @@ run, err := agent.Run(ctx, "File the receipts that arrived today", "")
 err = run.Follow(ctx, func(step shoal.RunEvent) error { fmt.Println(step["kind"], step["text"]); return nil })
 err = run.Wait(ctx, 2*time.Second)
 fmt.Println(run.Text())
+_, err = pc.Files().Upload(ctx, "uploads/receipt.png", png) // images and other files
+run, err = agent.RunWith(ctx, shoal.RunInput{Input: "What is the total?", Files: []string{"uploads/receipt.png"}})
 msgs, err := run.Messages(ctx) // the conversation: what a person should see
 
 answer, err := agent.Ask(ctx, "How many receipts are filed?") // run and wait in one call

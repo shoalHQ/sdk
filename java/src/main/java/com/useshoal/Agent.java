@@ -74,11 +74,25 @@ public final class Agent {
 
     /** Starts a run and returns at once. Use {@link Run#waitFor} for the answer. */
     public Run run(String input, String continueFrom) {
-        return new Run(this, t.request("POST", runsPath, Transport.compact("input", input, "continue_from", continueFrom), null, null));
+        return run(input, continueFrom, List.of());
+    }
+
+    /**
+     * Starts a run with files: up to 10 paths on the computer (upload them with {@link Computer#files()} first).
+     * Images go to models that can see them.
+     */
+    public Run run(String input, List<String> files) {
+        return run(input, null, files);
+    }
+
+    public Run run(String input, String continueFrom, List<String> files) {
+        Map<String, Object> body = Transport.compact("input", input, "continue_from", continueFrom);
+        if (files != null && !files.isEmpty()) body.put("files", files);
+        return new Run(this, t.request("POST", runsPath, body, null, null));
     }
 
     public Run run(String input) {
-        return run(input, null);
+        return run(input, (String) null);
     }
 
     /** Starts a run, waits for it and returns the answer. Throws if it fails, times out or waits for an approval. */

@@ -38,6 +38,8 @@ agent.configure(json!({ "provider": "openai", "model": "gpt-5", "wake_on": ["mai
 let answer = agent.ask("Summarise today's mail").await?;
 
 let mut run = agent.run("Pay the open invoices").await?;
+pc.files().upload("uploads/receipt.png", std::fs::read("receipt.png")?).await?;   // images and other files
+agent.run_with("What is the total?", &["uploads/receipt.png"]).await?;
 run.wait(Duration::from_secs(600), Duration::from_secs(2)).await?;   // stops at "question" and "approval" too
 let messages = run.messages().await?;   // the conversation: what a person should see
 if run.state() == "question" {

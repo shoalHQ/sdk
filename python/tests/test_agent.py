@@ -12,7 +12,12 @@ def server(routes):
     calls = []
 
     def handle(req: httpx.Request) -> httpx.Response:
-        body = json.loads(req.content) if req.content else None
+        if not req.content:
+            body = None
+        elif req.headers.get("content-type") == "application/octet-stream":
+            body = req.content
+        else:
+            body = json.loads(req.content)
         calls.append((req.method, req.url.path, dict(req.url.params), body))
         for (m, p), answer in routes.items():
             if m == req.method and req.url.path == "/api/v1" + p:
@@ -147,4 +152,19 @@ async def test_computer_mcp_servers():
     assert (await pc.mcp_servers.set([crm]))[0]["status"] == "Ready"
     assert calls[-1][:2] == ("PUT", "/api/v1/computers/a1/mcp-servers")
     assert (await pc.mcp_servers.list())[0]["name"] == "crm"
+    await shoal.close()
+
+
+async def test_files_and_runs_with_files():
+    shoal, pc, calls = await make({
+        ("PUT", "/computers/a1/files"): (201, {"path": "uploads/r.png", "size": 3}),
+        ("POST", "/computers/a1/runs"): (201, {"id": "r1", "state": "queued"}),
+        ("POST", "/computers/a1/runs/r1/messages"): (200, {"id": "r1", "state": "running"}),
+    })
+    assert (await pc.files.upload("uploads/r.png", b"png"))["size"] == 3
+    assert calls[-1][2] == {"path": "uploads/r.png"} and calls[-1][3] == b"png"
+    run = await pc.agent.run("What is this?", files=["uploads/r.png"])
+    assert calls[-1][3] == {"input": "What is this?", "files": ["uploads/r.png"]}
+    await run.message(files=["uploads/b.png"])
+    assert calls[-1][3] == {"input": "", "files": ["uploads/b.png"]}
     await shoal.close()

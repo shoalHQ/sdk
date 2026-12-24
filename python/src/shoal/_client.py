@@ -34,15 +34,19 @@ class _Transport:
         self._own = http is None
         self.http = http or httpx.AsyncClient(timeout=timeout)
 
-    async def request(self, method: str, path: str, *, json: Any = None, params: dict[str, Any] | None = None, retry: bool | None = None) -> Any:
+    async def request(self, method: str, path: str, *, json: Any = None, params: dict[str, Any] | None = None, retry: bool | None = None,
+                      content: bytes | None = None, raw: bool = False) -> Any:
+        """`content` sends bytes as the body; `raw` returns the answer's bytes instead of parsing JSON."""
         # Reads, PUT and DELETE are safe to repeat, and so is getting a computer (it creates at most one).
         retry = method in ("GET", "PUT", "DELETE") if retry is None else retry
         attempts = self.max_retries + 1 if retry else 1
         headers = {"authorization": f"Bearer {self.api_key}", "user-agent": f"shoal-python/{VERSION}"}
+        if content is not None:
+            headers["content-type"] = "application/octet-stream"
         params = {k: v for k, v in (params or {}).items() if v is not None}
         for attempt in range(attempts):
             try:
-                res = await self.http.request(method, self.base_url + path, json=json, params=params, headers=headers)
+                res = await self.http.request(method, self.base_url + path, json=json, params=params, headers=headers, content=content)
             except httpx.HTTPError as e:
                 if attempt + 1 < attempts:
                     await asyncio.sleep(_backoff(attempt))
@@ -53,6 +57,8 @@ class _Transport:
                 continue
             if res.status_code == 204:
                 return None
+            if raw and res.status_code < 400:
+                return res.content
             try:
                 body = res.json()
             except ValueError:
@@ -105,6 +111,21 @@ class Secrets:
 
     async def delete(self, name: str) -> None:
         await self._t.request("DELETE", f"{self._base}/{quote(name, safe='')}")
+
+
+class Files:
+    """A computer's files: upload bytes, download them. Upload an image, then hand it to the agent with run(files=...)."""
+
+    def __init__(self, t: _Transport, path: str):
+        self._t = t
+        self._path = path
+
+    async def upload(self, path: str, data: bytes) -> dict[str, Any]:
+        """Write `data` to `path` on the computer, making folders as needed; up to 25 MB. Returns {path, size}."""
+        return await self._t.request("PUT", self._path, params={"path": path}, content=bytes(data))
+
+    async def download(self, path: str) -> bytes:
+        return await self._t.request("GET", self._path, params={"path": path}, raw=True)
 
 
 class McpServers:
@@ -160,6 +181,11 @@ class Computer:
     def agent(self) -> Agent:
         """The agent Shoal runs on this computer: its settings, skills and runs."""
         return Agent(self._t, self._path)
+
+    @property
+    def files(self) -> Files:
+        """This computer's files: upload(path, data) and download(path)."""
+        return Files(self._t, f"{self._path}/files")
 
     @property
     def mcp_servers(self) -> "McpServers":

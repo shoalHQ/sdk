@@ -169,3 +169,25 @@ async fn run_as_conversation() {
     assert_eq!(convo["messages"][1]["question"]["answer"], "8:30 pm");
     assert_eq!(calls.lock().unwrap().last().unwrap().1, "/computers/a1/runs/r2/conversation");
 }
+
+#[tokio::test]
+async fn files_and_runs_with_files() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let base = serve(
+        Arc::new(|m, path, _b| match (m, path) {
+            ("POST", "/computers") => (201, json!({ "id": "cmp_1", "agent_id": "a1", "status": "idle" })),
+            ("PUT", "/computers/a1/files") => (201, json!({ "path": "uploads/r.png", "size": 3 })),
+            ("POST", "/computers/a1/runs") => (201, json!({ "id": "r1", "state": "queued" })),
+            ("POST", "/computers/a1/runs/r1/messages") => (200, json!({ "id": "r1", "state": "running" })),
+            _ => (404, json!({ "error": { "code": "not_found", "message": "no route" } })),
+        }),
+        calls.clone(),
+    )
+    .await;
+    let pc = client(&base).computer("a1", json!({})).await.unwrap();
+    assert_eq!(pc.files().upload("uploads/r.png", b"png".to_vec()).await.unwrap()["size"], 3);
+    let mut run = pc.agent().run_with("What is this?", &["uploads/r.png"]).await.unwrap();
+    assert_eq!(calls.lock().unwrap().last().unwrap().2, json!({ "input": "What is this?", "files": ["uploads/r.png"] }));
+    run.message_with("", &["uploads/b.png"]).await.unwrap();
+    assert_eq!(calls.lock().unwrap().last().unwrap().2, json!({ "input": "", "files": ["uploads/b.png"] }));
+}

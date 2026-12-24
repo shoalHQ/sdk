@@ -107,4 +107,24 @@ class ShoalComputerTest {
         assertEquals("/api/v1/computers/a1/runs/r2/conversation", server.takeRequest().path)
         server.shutdown()
     }
+
+    @Test
+    fun uploadsAPhotoAndRunsWithIt() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"path":"uploads/p.jpg","size":3}"""))
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"id":"r1","state":"queued"}"""))
+        server.start()
+        val pc = ShoalComputer("a1", { ComputerSession("cs_1", java.time.Instant.now().plusSeconds(3600), "a1", null) },
+            baseUrl = server.url("/api/v1").toString().trimEnd('/'))
+        assertEquals(3, pc.files.upload("uploads/p.jpg", byteArrayOf(1, 2, 3)).getInt("size"))
+        val up = server.takeRequest()
+        assertEquals("/api/v1/computers/a1/files?path=uploads%2Fp.jpg", up.path)
+        assertEquals("application/octet-stream", up.getHeader("Content-Type"))
+        assertEquals(3, up.bodySize.toInt())
+        pc.agent.run("What plant is this?", files = listOf("uploads/p.jpg"))
+        val sent = org.json.JSONObject(server.takeRequest().body.readUtf8())
+        assertEquals("What plant is this?", sent.getString("input"))
+        assertEquals("uploads/p.jpg", sent.getJSONArray("files").getString(0))
+        server.shutdown()
+    }
 }

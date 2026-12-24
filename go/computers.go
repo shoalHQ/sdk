@@ -58,6 +58,38 @@ func (pc *Computer) SetMCPServers(ctx context.Context, servers []RemoteMCPServer
 	return out.Servers, pc.c.do(ctx, request{method: "PUT", path: pc.path() + "/mcp-servers", body: map[string]any{"servers": servers}}, &out)
 }
 
+// Files is a computer's files: upload bytes, download them. Upload an image, then hand it to the agent with
+// Agent.RunWith(ctx, RunInput{Files: ...}).
+func (pc *Computer) Files() *Files { return &Files{c: pc.c, path: pc.path() + "/files"} }
+
+// Files uploads and downloads a computer's files.
+type Files struct {
+	c    *Client
+	path string
+}
+
+// FileInfo is what an upload answers.
+type FileInfo struct {
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+}
+
+// Upload writes data to path on the computer, making folders as needed; up to 25 MB.
+func (f *Files) Upload(ctx context.Context, path string, data []byte) (*FileInfo, error) {
+	if data == nil {
+		data = []byte{}
+	}
+	out := &FileInfo{}
+	return out, f.c.do(ctx, request{method: "PUT", path: f.path, query: url.Values{"path": {path}}, bytes: data}, out)
+}
+
+// Download returns a file's bytes.
+func (f *Files) Download(ctx context.Context, path string) ([]byte, error) {
+	var data []byte
+	err := f.c.do(ctx, request{method: "GET", path: f.path, query: url.Values{"path": {path}}, rawOut: &data}, nil)
+	return data, err
+}
+
 func (pc *Computer) Agent() *Agent {
 	return &Agent{c: pc.c, path: pc.path() + "/agent", runs: pc.path() + "/runs"}
 }

@@ -219,9 +219,26 @@ func (r *Run) path() string { return r.a.runs + "/" + seg(r.ID) }
 
 // Run starts a run and returns at once. Use Run.Wait for the answer. continueFrom carries on from an earlier run.
 func (a *Agent) Run(ctx context.Context, input, continueFrom string) (*Run, error) {
-	body := map[string]string{"input": input}
-	if continueFrom != "" {
-		body["continue_from"] = continueFrom
+	return a.RunWith(ctx, RunInput{Input: input, ContinueFrom: continueFrom})
+}
+
+// RunInput is what RunWith starts a run with.
+type RunInput struct {
+	Input string
+	// Files are up to 10 paths on the computer (upload them with Computer.Files first). Images go to models that
+	// can see them.
+	Files        []string
+	ContinueFrom string
+}
+
+// RunWith starts a run with files, and returns at once.
+func (a *Agent) RunWith(ctx context.Context, in RunInput) (*Run, error) {
+	body := map[string]any{"input": in.Input}
+	if len(in.Files) > 0 {
+		body["files"] = in.Files
+	}
+	if in.ContinueFrom != "" {
+		body["continue_from"] = in.ContinueFrom
 	}
 	r := &Run{a: a}
 	return r, a.c.do(ctx, request{method: "POST", path: a.runs, body: body}, r)
@@ -400,7 +417,16 @@ func (r *Run) Conversation(ctx context.Context) (*Conversation, error) {
 
 // Message sends the running agent a message; it reads it at its next step.
 func (r *Run) Message(ctx context.Context, text string) error {
-	return r.a.c.do(ctx, request{method: "POST", path: r.path() + "/messages", body: map[string]string{"input": text}}, r)
+	return r.MessageWith(ctx, text, nil)
+}
+
+// MessageWith sends the running agent a message with files on the computer.
+func (r *Run) MessageWith(ctx context.Context, text string, files []string) error {
+	body := map[string]any{"input": text}
+	if len(files) > 0 {
+		body["files"] = files
+	}
+	return r.a.c.do(ctx, request{method: "POST", path: r.path() + "/messages", body: body}, r)
 }
 
 // Cancel stops the run.
@@ -447,4 +473,9 @@ func (r *Run) decide(ctx context.Context, decision, id, reason string) error {
 // FollowUp starts a new run that carries on from this one's conversation.
 func (r *Run) FollowUp(ctx context.Context, text string) (*Run, error) {
 	return r.a.Run(ctx, text, r.ID)
+}
+
+// FollowUpWith starts a new run that carries on from this one, with files on the computer.
+func (r *Run) FollowUpWith(ctx context.Context, text string, files []string) (*Run, error) {
+	return r.a.RunWith(ctx, RunInput{Input: text, Files: files, ContinueFrom: r.ID})
 }

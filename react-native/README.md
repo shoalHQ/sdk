@@ -55,6 +55,8 @@ function Chat({ agentId, token }: { agentId: string; token: string }) {
 }
 ```
 
+- Send a photo: `await pc.files.upload("uploads/photo.jpg", bytes)`, then `start("What plant is this?", ["uploads/photo.jpg"])`.
+  A session uploads under `uploads/` only.
 - `useAgentRun(pc)` returns `{ run, steps, history, busy, error, start, open, followUp, message, reply, approve, deny, cancel }`.
   `open(runId)` opens an earlier run (an id from `pc.agent.runs()`): `history` holds the conversation so far, each message
   from the person, the agent or Shoal, and

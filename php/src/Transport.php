@@ -16,16 +16,18 @@ class Transport
         private readonly int $maxRetries = 2,
     ) {}
 
-    public function request(string $method, string $path, mixed $body = null, array $query = [], ?bool $retry = null): mixed
+    /** $bytes is sent as the body in place of JSON; with $raw the answer's body comes back as it is, not parsed. */
+    public function request(string $method, string $path, mixed $body = null, array $query = [], ?bool $retry = null, ?string $bytes = null, bool $raw = false): mixed
     {
         $safe = $retry ?? in_array($method, ['GET', 'PUT', 'DELETE'], true);
         $attempts = $safe ? $this->maxRetries + 1 : 1;
         $query = array_filter($query, fn($v) => $v !== null && $v !== '');
         $url = rtrim($this->baseUrl, '/') . $path . ($query ? '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986) : '');
-        $payload = $body === null ? null : json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $type = $bytes !== null ? 'application/octet-stream' : 'application/json';
+        $payload = $bytes ?? ($body === null ? null : json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
         for ($attempt = 0; ; $attempt++) {
             try {
-                [$status, $text] = $this->send($method, $url, $payload);
+                [$status, $text] = $this->send($method, $url, $payload, $type);
             } catch (ConnectionError $e) {
                 if ($attempt + 1 < $attempts) {
                     $this->pause($attempt);
@@ -36,6 +38,9 @@ class Transport
             if (in_array($status, self::RETRY_ON, true) && $attempt + 1 < $attempts) {
                 $this->pause($attempt);
                 continue;
+            }
+            if ($raw && $status < 400) {
+                return $text;
             }
             if ($status === 204 || $text === '') {
                 $parsed = null;
@@ -53,7 +58,7 @@ class Transport
     }
 
     /** One HTTP exchange: [status, body]. Tests replace it. */
-    protected function send(string $method, string $url, ?string $payload): array
+    protected function send(string $method, string $url, ?string $payload, string $type = 'application/json'): array
     {
         $headers = [
             'Authorization: Bearer ' . $this->apiKey,
@@ -61,7 +66,7 @@ class Transport
             'Accept: application/json',
         ];
         if ($payload !== null) {
-            $headers[] = 'Content-Type: application/json';
+            $headers[] = 'Content-Type: ' . $type;
         }
         $ch = curl_init($url);
         curl_setopt_array($ch, [

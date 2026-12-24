@@ -160,12 +160,13 @@ export type AgentRunState = {
   /** True from start() until the run stops or waits on the person (a question or an approval). */
   busy: boolean;
   error: unknown;
-  start: (input: string) => Promise<void>;
+  /** Start a run. `files` are paths on the computer, such as a photo uploaded with `pc.files.upload`. */
+  start: (input: string, files?: string[]) => Promise<void>;
   /** Opens an earlier run, from pc.agent.runs(), to show it and carry on: reply, message and followUp act on it. */
   open: (runId: string) => Promise<void>;
   /** Carries on the conversation from the current run. */
-  followUp: (input: string) => Promise<void>;
-  message: (text: string) => Promise<void>;
+  followUp: (input: string, files?: string[]) => Promise<void>;
+  message: (text: string, files?: string[]) => Promise<void>;
   /** Answers the question it asked (agent.question): by id, or the only one waiting. */
   reply: (answer: string, question?: string) => Promise<void>;
   approve: (approval?: string, reason?: string) => Promise<void>;
@@ -251,7 +252,7 @@ export function useAgentRun(pc: AppComputer): AgentRunState {
     history,
     busy,
     error,
-    start: (input) => track(() => pc.agent.run(input)),
+    start: (input, files) => track(() => pc.agent.run(input, { files })),
     open: async (runId) => {
       await track(() => pc.agent.getRun(runId));
       const r = current.current;
@@ -263,8 +264,8 @@ export function useAgentRun(pc: AppComputer): AgentRunState {
         setError(e);
       }
     },
-    followUp: (input) => track(() => (current.current ? current.current.followUp(input) : pc.agent.run(input))),
-    message: (text) => act((r) => r.message(text)),
+    followUp: (input, files) => track(() => (current.current ? current.current.followUp(input, { files }) : pc.agent.run(input, { files }))),
+    message: (text, files) => act((r) => r.message(text, { files })),
     reply: (answer, question) => act((r) => r.reply(question ?? null, answer)),
     approve: (approval, reason) => act((r) => r.approve(approval, reason)),
     deny: (approval, reason) => act((r) => r.deny(approval, reason)),

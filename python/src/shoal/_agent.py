@@ -192,9 +192,12 @@ class Run:
         """
         return await self._agent._t.request("GET", f"{self._path}/conversation")
 
-    async def message(self, text: str) -> "Run":
-        """Send the running agent a message; it reads it at its next step."""
-        return self._load(await self._agent._t.request("POST", f"{self._path}/messages", json={"input": text}))
+    async def message(self, text: str = "", *, files: Optional[List[str]] = None) -> "Run":
+        """Send the running agent a message, with files on the computer if you like; it reads it at its next step."""
+        body: Dict[str, Any] = {"input": text}
+        if files:
+            body["files"] = list(files)
+        return self._load(await self._agent._t.request("POST", f"{self._path}/messages", json=body))
 
     async def cancel(self) -> "Run":
         return self._load(await self._agent._t.request("POST", f"{self._path}/cancel"))
@@ -229,9 +232,9 @@ class Run:
             body["reason"] = reason
         return self._load(await self._agent._t.request("POST", f"{self._path}/approvals/{quote(approval, safe='')}", json=body))
 
-    async def follow_up(self, text: str) -> "Run":
+    async def follow_up(self, text: str = "", *, files: Optional[List[str]] = None) -> "Run":
         """Start a new run that carries on from this one's conversation."""
-        return await self._agent.run(text, continue_from=self.id)
+        return await self._agent.run(text, continue_from=self.id, files=files)
 
 
 class _List:
@@ -282,9 +285,14 @@ class Agent:
         """Turn the agent off. Its runs stay readable; settings come back when you configure it again."""
         await self._t.request("DELETE", self._path)
 
-    async def run(self, input: str, *, continue_from: Optional[str] = None) -> Run:
-        """Start a run and return at once. Use `await run.wait()` for the answer."""
+    async def run(self, input: str = "", *, files: Optional[List[str]] = None, continue_from: Optional[str] = None) -> Run:
+        """
+        Start a run and return at once. Use `await run.wait()` for the answer. `files` are up to 10 paths on the
+        computer (upload them with pc.files first); images go to models that can see them.
+        """
         body: Dict[str, Any] = {"input": input}
+        if files:
+            body["files"] = list(files)
         if continue_from:
             body["continue_from"] = continue_from
         return Run._from(self, await self._t.request("POST", self._runs, json=body))
