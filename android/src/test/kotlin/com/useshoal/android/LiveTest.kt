@@ -1,5 +1,8 @@
 package com.useshoal.android
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -66,9 +69,9 @@ class LiveTest {
 
         assertTrue("runs() lists them", pc.agent.runs(10).size >= 4)
         // The live stream: one event arrives after a fresh run.
-        val event = kotlinx.coroutines.coroutineScope {
-            val first = kotlinx.coroutines.async { withTimeout(120_000) { pc.events().first() } }
-            kotlinx.coroutines.delay(3_000)
+        val event: ShoalEvent = coroutineScope {
+            val first = async { withTimeout(120_000) { pc.events().first() } }
+            delay(3_000)
             pc.agent.run("Reply with ok.")
             first.await()
         }
