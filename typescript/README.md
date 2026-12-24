@@ -26,6 +26,7 @@ await pc.agent.skills.set([{ name: "reply-style", content: "Sign every reply as 
 const run = await pc.agent.run("File the receipts that arrived today");
 for await (const step of run.events()) console.log(step.kind, step.text ?? ""); // optional: watch it work
 console.log((await run.wait()).answer);
+for (const m of await run.messages()) console.log(m.from, m.text); // the conversation
 
 console.log(await pc.agent.ask("How many receipts are filed?")); // run and wait in one call
 ```

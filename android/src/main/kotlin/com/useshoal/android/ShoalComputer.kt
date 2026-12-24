@@ -184,6 +184,21 @@ class ShoalComputer(
         suspend fun steps(after: Long = 0, waitSecs: Int = 0): JSONObject =
             call("GET", "$runPath/events", null, "?after=$after&wait=$waitSecs")
 
+        /** This run as a conversation, oldest first: what a person should see. Notes to the agent, its helpers and its tool calls are left out. */
+        suspend fun messages(): List<ConversationMessage> =
+            ConversationMessage.list(call("GET", "$runPath/messages", null).optJSONArray("messages"))
+
+        /** This run and the runs it carries on from (`continued_from`), oldest first, as one conversation. */
+        suspend fun conversation(): Conversation {
+            val o = call("GET", "$runPath/conversation", null)
+            val runs = o.optJSONArray("runs")
+            return Conversation(
+                runs = List(runs?.length() ?: 0) { runs!!.getJSONObject(it) },
+                messages = ConversationMessage.list(o.optJSONArray("messages")),
+                more = o.optBoolean("more"),
+            )
+        }
+
         /** Sends the running agent a message; it reads it at its next step. */
         suspend fun message(text: String): Run = apply { data = call("POST", "$runPath/messages", JSONObject().put("input", text)) }
 
@@ -223,3 +238,51 @@ class ShoalComputer(
         fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
     }
 }
+
+
+/** One entry of a run shown as a conversation. [from] is "person", "agent" or "shoal"; [type] is "message", "question", "approval" or "status"; [text] is always set. */
+data class ConversationMessage(
+    val id: String,
+    val run: String,
+    val seq: Long,
+    val at: String?,
+    val from: String,
+    val type: String,
+    val text: String,
+    val question: Question?,
+    val approval: Approval?,
+) {
+    /** A question it asked: [state] is "waiting", "answered" or "expired". */
+    data class Question(val id: String, val choices: List<String>?, val state: String, val answer: String?)
+
+    /** A step it asked to take: [state] is "waiting", "approved", "denied" or "expired". */
+    data class Approval(val id: String, val tool: String?, val action: String?, val state: String)
+
+    companion object {
+        private fun JSONObject.str(k: String): String? = if (isNull(k)) null else optString(k, null)
+
+        fun from(o: JSONObject): ConversationMessage {
+            val q = o.optJSONObject("question")
+            val a = o.optJSONObject("approval")
+            return ConversationMessage(
+                id = o.optString("id"),
+                run = o.optString("run"),
+                seq = o.optLong("seq"),
+                at = o.str("at"),
+                from = o.optString("from"),
+                type = o.optString("type"),
+                text = o.optString("text"),
+                question = q?.let {
+                    val c = it.optJSONArray("choices")
+                    Question(it.optString("id"), c?.let { arr -> List(arr.length()) { i -> arr.getString(i) } }, it.optString("state"), it.str("answer"))
+                },
+                approval = a?.let { Approval(it.optString("id"), it.str("tool"), it.str("action"), it.optString("state")) },
+            )
+        }
+
+        fun list(a: JSONArray?): List<ConversationMessage> = List(a?.length() ?: 0) { from(a!!.getJSONObject(it)) }
+    }
+}
+
+/** A run and the runs it carries on from, oldest first. [more] is true when earlier runs were left out. */
+data class Conversation(val runs: List<JSONObject>, val messages: List<ConversationMessage>, val more: Boolean)

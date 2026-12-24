@@ -27,6 +27,8 @@ run = await pc.agent.run("File the receipts that arrived today")
 async for step in run.events():       # optional: watch it work
     print(step["kind"], step.get("text", ""))
 print((await run.wait()).answer)
+for m in await run.messages():       # the conversation: what a person should see
+    print(m["from"], m["text"])
 
 print(await pc.agent.ask("How many receipts are filed?"))   # run and wait in one call
 ```

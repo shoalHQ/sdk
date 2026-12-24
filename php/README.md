@@ -36,6 +36,7 @@ $agent->configure([
 echo $agent->ask("Summarise today's mail");
 
 $run = $agent->run('Pay the open invoices')->wait();  // stops at "question" and "approval" too
+foreach ($run->messages() as $m) echo "{$m['from']}: {$m['text']}\n";  // the conversation
 if ($run->state === 'question') {
     $run->reply(null, 'Tuesday');
 }

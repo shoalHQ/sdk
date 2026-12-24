@@ -139,3 +139,32 @@ fn callbacks() {
         assert_eq!(shoal::verify_callback(body, bad.as_deref(), "whsec_test", five).err().unwrap().kind, ErrorKind::Signature);
     }
 }
+
+#[tokio::test]
+async fn run_as_conversation() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let msgs = json!([
+        { "id": "r1:1", "run": "r1", "seq": 1, "from": "person", "type": "message", "text": "Book a table" },
+        { "id": "r1:4", "run": "r1", "seq": 4, "from": "agent", "type": "question", "text": "Which time?",
+          "question": { "id": "q1", "choices": ["7 pm", "8:30 pm"], "state": "answered", "answer": "8:30 pm" } }
+    ]);
+    let m = msgs.clone();
+    let base = serve(
+        Arc::new(move |method, path, _b| match (method, path) {
+            ("POST", "/computers") => (201, json!({ "id": "cmp_1", "agent_id": "a1", "status": "idle" })),
+            ("POST", "/computers/a1/runs") => (201, json!({ "id": "r2", "state": "waiting" })),
+            ("GET", "/computers/a1/runs/r2/messages") => (200, json!({ "run": { "id": "r2" }, "messages": [m[0].clone()] })),
+            ("GET", "/computers/a1/runs/r2/conversation") => (200, json!({ "runs": [{ "id": "r1" }, { "id": "r2" }], "messages": m.clone(), "more": false })),
+            _ => (404, json!({ "error": { "code": "not_found", "message": "no route" } })),
+        }),
+        calls.clone(),
+    )
+    .await;
+    let pc = client(&base).computer("a1", json!({})).await.unwrap();
+    let run = pc.agent().run("Book a table").await.unwrap();
+    assert_eq!(run.messages().await.unwrap()[0]["from"], "person");
+    let convo = run.conversation().await.unwrap();
+    assert_eq!(convo["runs"].as_array().unwrap().len(), 2);
+    assert_eq!(convo["messages"][1]["question"]["answer"], "8:30 pm");
+    assert_eq!(calls.lock().unwrap().last().unwrap().1, "/computers/a1/runs/r2/conversation");
+}

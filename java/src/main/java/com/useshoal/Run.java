@@ -92,6 +92,23 @@ public final class Run {
     }
 
     /** Sends the running agent a message; it reads it at its next step. */
+    /**
+     * This run as a conversation, oldest first: what a person should see. Each message has id, run, seq, at, from
+     * ("person", "agent" or "shoal"), type ("message", "question", "approval" or "status") and text; a question or
+     * approval also says how it ended. Notes to the agent, its helpers and its tool calls are left out.
+     */
+    public List<Map<String, Object>> messages() {
+        return new Data(agent.t.request("GET", path() + "/messages", null, null, null)).list("messages");
+    }
+
+    /**
+     * This run and the runs it carries on from (continued_from), oldest first, as one conversation:
+     * { runs, messages, more }. more is true when earlier runs were left out.
+     */
+    public Map<String, Object> conversation() {
+        return new Data(agent.t.request("GET", path() + "/conversation", null, null, null)).m;
+    }
+
     public Run message(String text) {
         return load(agent.t.request("POST", path() + "/messages", Map.of("input", text), null, null));
     }

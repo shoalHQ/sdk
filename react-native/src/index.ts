@@ -14,7 +14,7 @@ import {
   streamFromLinks,
   type LinkSource,
   type Run,
-  type RunEvent,
+  type Message,
   type SessionSource,
   type ShoalEvent,
   type EventStream,
@@ -152,10 +152,11 @@ export type AgentRunState = {
    */
   steps: ShoalEvent[];
   /**
-   * After open(): what was said in that run before you opened it, oldest first. Only the person's messages
-   * (kind "input") and the agent's (kind "assistant"). Empty after start() or followUp().
+   * After open(): the conversation so far, that run and the runs it carries on from, oldest first. Each message says
+   * who it is from ("person", "agent" or "shoal") and its type ("message", "question", "approval" or "status"); notes
+   * to the agent, its helpers and its tool calls are left out. Empty after start() or followUp().
    */
-  history: RunEvent[];
+  history: Message[];
   /** True from start() until the run stops or waits on the person (a question or an approval). */
   busy: boolean;
   error: unknown;
@@ -184,7 +185,7 @@ export type AgentRunState = {
 export function useAgentRun(pc: AppComputer): AgentRunState {
   const [run, setRun] = useState<Run | null>(null);
   const [steps, setSteps] = useState<ShoalEvent[]>([]);
-  const [history, setHistory] = useState<RunEvent[]>([]);
+  const [history, setHistory] = useState<Message[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const current = useRef<Run | null>(null);
@@ -256,9 +257,8 @@ export function useAgentRun(pc: AppComputer): AgentRunState {
       const r = current.current;
       if (!r || r.id !== runId) return;
       try {
-        const said: RunEvent[] = [];
-        for await (const e of r.events({ follow: false })) if (e.kind === "input" || e.kind === "assistant") said.push(e);
-        if (current.current === r) setHistory(said);
+        const { messages } = await r.conversation();
+        if (current.current === r) setHistory(messages);
       } catch (e) {
         setError(e);
       }

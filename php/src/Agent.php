@@ -208,6 +208,29 @@ class Run
         }
     }
 
+    /**
+     * This run as a conversation, oldest first: what a person should see. Each message has id, run, seq, at, from
+     * ('person', 'agent' or 'shoal'), type ('message', 'question', 'approval' or 'status') and text; a question or
+     * approval also says how it ended. Notes to the agent, its helpers and its tool calls are left out.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function messages(): array
+    {
+        return $this->agent->t->request('GET', $this->path() . '/messages')['messages'] ?? [];
+    }
+
+    /**
+     * This run and the runs it carries on from (continued_from), oldest first, as one conversation:
+     * ['runs' => [...], 'messages' => [...], 'more' => bool]. more is true when earlier runs were left out.
+     *
+     * @return array<string, mixed>
+     */
+    public function conversation(): array
+    {
+        return $this->agent->t->request('GET', $this->path() . '/conversation');
+    }
+
     /** Sends the running agent a message; it reads it at its next step. */
     public function message(string $text): static
     {

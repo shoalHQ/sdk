@@ -184,6 +184,20 @@ impl Run {
         self.agent.t.request(Method::GET, &format!("{}/events", self.path()), None, &[("after", after.to_string()), ("wait", wait_secs.to_string())], None).await
     }
 
+    /// This run as a conversation, oldest first: what a person should see. Each message has `id`, `run`, `seq`, `at`,
+    /// `from` ("person", "agent" or "shoal"), `type` ("message", "question", "approval" or "status") and `text`; a
+    /// question or approval also says how it ended. Notes to the agent, its helpers and its tool calls are left out.
+    pub async fn messages(&self) -> Result<Vec<Value>> {
+        let out: Value = self.agent.t.request(Method::GET, &format!("{}/messages", self.path()), None, &[], None).await?;
+        Ok(out["messages"].as_array().cloned().unwrap_or_default())
+    }
+
+    /// This run and the runs it carries on from (`continued_from`), oldest first, as one conversation:
+    /// `{ runs, messages, more }`. `more` is true when earlier runs were left out.
+    pub async fn conversation(&self) -> Result<Value> {
+        self.agent.t.request(Method::GET, &format!("{}/conversation", self.path()), None, &[], None).await
+    }
+
     /// Sends the running agent a message; it reads it at its next step.
     pub async fn message(&mut self, text: &str) -> Result<()> {
         self.post("/messages", Some(json!({ "input": text }))).await

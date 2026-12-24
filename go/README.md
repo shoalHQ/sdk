@@ -30,6 +30,7 @@ run, err := agent.Run(ctx, "File the receipts that arrived today", "")
 err = run.Follow(ctx, func(step shoal.RunEvent) error { fmt.Println(step["kind"], step["text"]); return nil })
 err = run.Wait(ctx, 2*time.Second)
 fmt.Println(run.Text())
+msgs, err := run.Messages(ctx) // the conversation: what a person should see
 
 answer, err := agent.Ask(ctx, "How many receipts are filed?") // run and wait in one call
 ```

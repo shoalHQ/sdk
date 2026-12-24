@@ -520,6 +520,27 @@ export type RunData = {
 /** One step of a run: input, assistant text, a tool call or result, an approval or a state change. */
 export type RunEvent = { seq: number; at: number; kind: string; text?: string; name?: string; args?: unknown; [k: string]: unknown };
 
+/**
+ * A run as a person should see it: their messages, the agent's replies, its questions and approvals with how they
+ * ended, and a status line where it was woken or stopped. Notes to the agent, its helpers and its tool calls are left out.
+ */
+export type Message = {
+  /** Stable across reads: the run and the step. */
+  id: string;
+  run: string;
+  seq: number;
+  at: string | null;
+  from: "person" | "agent" | "shoal";
+  type: "message" | "question" | "approval" | "status";
+  /** Always set. */
+  text: string;
+  question?: { id: string; choices: string[] | null; state: "waiting" | "answered" | "expired"; answer: string | null };
+  approval?: { id: string; tool: string | null; action: string | null; state: "waiting" | "approved" | "denied" | "expired" };
+};
+
+/** A run and the runs it carries on from, oldest first. more: earlier runs were left out. */
+export type Conversation = { runs: RunData[]; messages: Message[]; more: boolean };
+
 const FINISHED = new Set(["waiting", "done", "failed", "cancelled"]);
 
 /** The run ended as failed or cancelled. */
@@ -604,6 +625,14 @@ export class Run implements RunData {
         if (this.finished) return;
       }
     }
+  }
+  /** This run as a conversation, oldest first: what a person should see. */
+  async messages(): Promise<Message[]> {
+    return (await this.t.request<{ messages: Message[] }>("GET", `${this.path}/messages`)).messages;
+  }
+  /** This run and the runs it carries on from (continued_from), oldest first, as one conversation. */
+  conversation(): Promise<Conversation> {
+    return this.t.request<Conversation>("GET", `${this.path}/conversation`);
   }
   /** Send the running agent a message; it reads it at its next step. */
   async message(text: string) {

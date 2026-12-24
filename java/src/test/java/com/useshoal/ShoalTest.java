@@ -148,6 +148,25 @@ public final class ShoalTest {
             run.waitFor(Duration.ofSeconds(5), Duration.ofMillis(1));
             check("blue".equals(run.answer()), "answer after reply");
         }
+        // A run as a conversation
+        {
+            List<Call> calls = new ArrayList<>();
+            List<Object> msgs = List.of(
+                    Map.of("id", "r1:1", "run", "r1", "seq", 1, "from", "person", "type", "message", "text", "Book a table"),
+                    Map.of("id", "r1:4", "run", "r1", "seq", 4, "from", "agent", "type", "question", "text", "Which time?",
+                            "question", Map.of("id", "q1", "choices", List.of("7 pm", "8:30 pm"), "state", "answered", "answer", "8:30 pm")));
+            Shoal s = serve(Map.of(
+                    "POST /computers", fixed(200, PC),
+                    "POST /computers/a1/runs", fixed(201, Map.of("id", "r2", "state", "waiting")),
+                    "GET /computers/a1/runs/r2/messages", fixed(200, Map.of("run", Map.of("id", "r2"), "messages", msgs.subList(0, 1))),
+                    "GET /computers/a1/runs/r2/conversation", fixed(200, Map.of("runs", List.of(Map.of("id", "r1"), Map.of("id", "r2")), "messages", msgs, "more", false))), calls);
+            Run run = s.computer("a1").agent().run("Book a table");
+            check("person".equals(run.messages().get(0).get("from")), "messages");
+            Map<String, Object> convo = run.conversation();
+            check(((List<?>) convo.get("runs")).size() == 2, "conversation runs");
+            check("8:30 pm".equals(((Map<?, ?>) ((Map<?, ?>) ((List<?>) convo.get("messages")).get(1)).get("question")).get("answer")), "answered question");
+            check(calls.get(calls.size() - 1).path().equals("/computers/a1/runs/r2/conversation"), "conversation path");
+        }
         // Refusal and failed run
         {
             List<Call> calls = new ArrayList<>();

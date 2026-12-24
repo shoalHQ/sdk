@@ -341,6 +341,59 @@ func (r *Run) Follow(ctx context.Context, fn func(RunEvent) error) error {
 	}
 }
 
+// Message is one entry of a run shown as a conversation: what a person should see. From is "person", "agent" or
+// "shoal"; Type is "message", "question", "approval" or "status"; Text is always set. Notes to the agent, its helpers
+// and its tool calls are left out.
+type Message struct {
+	ID       string           `json:"id"`
+	Run      string           `json:"run"`
+	Seq      int              `json:"seq"`
+	At       *string          `json:"at"`
+	From     string           `json:"from"`
+	Type     string           `json:"type"`
+	Text     string           `json:"text"`
+	Question *MessageQuestion `json:"question,omitempty"`
+	Approval *MessageApproval `json:"approval,omitempty"`
+}
+
+// MessageQuestion is a question the agent asked and how it ended: State is "waiting", "answered" or "expired".
+type MessageQuestion struct {
+	ID      string   `json:"id"`
+	Choices []string `json:"choices"`
+	State   string   `json:"state"`
+	Answer  *string  `json:"answer"`
+}
+
+// MessageApproval is a step the agent asked to take: State is "waiting", "approved", "denied" or "expired".
+type MessageApproval struct {
+	ID     string  `json:"id"`
+	Tool   *string `json:"tool"`
+	Action *string `json:"action"`
+	State  string  `json:"state"`
+}
+
+// Conversation is a run and the runs it carries on from, oldest first. More is true when earlier runs were left out.
+type Conversation struct {
+	Runs     []Run     `json:"runs"`
+	Messages []Message `json:"messages"`
+	More     bool      `json:"more"`
+}
+
+// Messages returns this run as a conversation, oldest first.
+func (r *Run) Messages(ctx context.Context) ([]Message, error) {
+	var out struct {
+		Messages []Message `json:"messages"`
+	}
+	err := r.a.c.do(ctx, request{method: "GET", path: r.path() + "/messages"}, &out)
+	return out.Messages, err
+}
+
+// Conversation returns this run and the runs it carries on from (continued_from), oldest first, as one conversation.
+func (r *Run) Conversation(ctx context.Context) (*Conversation, error) {
+	var out Conversation
+	return &out, r.a.c.do(ctx, request{method: "GET", path: r.path() + "/conversation"}, &out)
+}
+
 // Message sends the running agent a message; it reads it at its next step.
 func (r *Run) Message(ctx context.Context, text string) error {
 	return r.a.c.do(ctx, request{method: "POST", path: r.path() + "/messages", body: map[string]string{"input": text}}, r)

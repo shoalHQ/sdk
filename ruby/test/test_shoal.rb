@@ -132,4 +132,23 @@ class ShoalTest < Minitest::Test
       assert_raises(Shoal::SignatureError) { Shoal.verify_callback(body, sig, "whsec_test") }
     end
   end
+
+  def test_run_as_conversation
+    msgs = [
+      { "id" => "r1:1", "run" => "r1", "seq" => 1, "from" => "person", "type" => "message", "text" => "Book a table" },
+      { "id" => "r1:4", "run" => "r1", "seq" => 4, "from" => "agent", "type" => "question", "text" => "Which time?",
+        "question" => { "id" => "q1", "choices" => ["7 pm", "8:30 pm"], "state" => "answered", "answer" => "8:30 pm" } }
+    ]
+    c, t = client(
+      "POST /computers/a1/runs" => [201, { "id" => "r2", "state" => "waiting" }],
+      "GET /computers/a1/runs/r2/messages" => [200, { "run" => { "id" => "r2" }, "messages" => msgs.first(1) }],
+      "GET /computers/a1/runs/r2/conversation" => [200, { "runs" => [{ "id" => "r1" }, { "id" => "r2" }], "messages" => msgs, "more" => false }]
+    )
+    run = c.computer("a1").agent.run("Book a table")
+    assert_equal "person", run.messages.first["from"]
+    convo = run.conversation
+    assert_equal %w[r1 r2], convo["runs"].map { |r| r["id"] }
+    assert_equal "8:30 pm", convo["messages"][1]["question"]["answer"]
+    assert_equal "/computers/a1/runs/r2/conversation", t.calls.last[:path]
+  end
 end

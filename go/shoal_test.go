@@ -236,3 +236,35 @@ func TestQuestionAndReply(t *testing.T) {
 		t.Fatalf("answer %q %v", run.Text(), err)
 	}
 }
+
+func TestRunAsConversation(t *testing.T) {
+	msgs := []any{
+		map[string]any{"id": "r1:1", "run": "r1", "seq": 1, "from": "person", "type": "message", "text": "Book a table"},
+		map[string]any{"id": "r1:4", "run": "r1", "seq": 4, "from": "agent", "type": "question", "text": "Which time?",
+			"question": map[string]any{"id": "q1", "choices": []string{"7 pm", "8:30 pm"}, "state": "answered", "answer": "8:30 pm"}},
+	}
+	c, calls := stub(t, map[string]func(map[string]any, *http.Request) (int, any){
+		"POST /computers":                    fixed(200, pcJSON),
+		"POST /computers/a1/runs":            fixed(201, map[string]any{"id": "r2", "state": "waiting"}),
+		"GET /computers/a1/runs/r2/messages": fixed(200, map[string]any{"run": map[string]any{"id": "r2"}, "messages": msgs[:1]}),
+		"GET /computers/a1/runs/r2/conversation": fixed(200, map[string]any{
+			"runs": []any{map[string]any{"id": "r1"}, map[string]any{"id": "r2"}}, "messages": msgs, "more": false}),
+	})
+	ctx := context.Background()
+	pc, _ := c.Computer(ctx, "a1", nil)
+	run, err := pc.Agent().Run(ctx, "Book a table", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := run.Messages(ctx)
+	if err != nil || len(m) != 1 || m[0].From != "person" {
+		t.Fatalf("messages: %v %+v", err, m)
+	}
+	convo, err := run.Conversation(ctx)
+	if err != nil || len(convo.Runs) != 2 || convo.Messages[1].Question == nil || *convo.Messages[1].Question.Answer != "8:30 pm" {
+		t.Fatalf("conversation: %v %+v", err, convo)
+	}
+	if last := (*calls)[len(*calls)-1]; last.Path != "/computers/a1/runs/r2/conversation" {
+		t.Fatalf("last call %s", last.Path)
+	}
+}

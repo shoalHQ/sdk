@@ -26,4 +26,15 @@ final class ComputerSessionTests: XCTestCase {
         XCTAssertGreaterThan(s.expiresAt.timeIntervalSince1970, 1_798_000_000)
     }
 
+
+    func testReadsAConversationMessage() throws {
+        let json = #"{"id":"r1:4","run":"r1","seq":4,"at":null,"from":"agent","type":"question","text":"Which time?","question":{"id":"q1","choices":["7 pm","8:30 pm"],"state":"answered","answer":"8:30 pm"}}"#
+        let v = try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8))
+        let m = try XCTUnwrap(ConversationMessage(v))
+        XCTAssertEqual(m.seq, 4)
+        XCTAssertEqual(m.from, "agent")
+        XCTAssertEqual(m.question?.choices, ["7 pm", "8:30 pm"])
+        XCTAssertEqual(m.question?.answer, "8:30 pm")
+        XCTAssertNil(m.approval)
+    }
 }

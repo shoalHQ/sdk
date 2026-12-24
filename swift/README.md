@@ -37,6 +37,7 @@ let pc = ShoalComputer(agentId: "agent-0042") {
 // The agent: what it asks, and your answers.
 var run = try await pc.agent.run("Book a table for two")
 try await run.wait()
+for m in try await run.messages() { print(m.from, m.text) }   // the conversation; run.conversation() adds earlier runs
 if run.state == "question" { try await run.reply(nil, "Tuesday") }   // it asked; one of its choices, if it gave some
 if run.state == "approval" { try await run.approve() }
 let answer = try await pc.agent.ask("What's on the calendar today?")

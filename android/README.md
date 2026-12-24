@@ -32,6 +32,7 @@ val pc = ShoalComputer("agent-0042") { ComputerSession.fromJson(myApi.shoalSessi
 
 // The agent: what it asks, and your answers.
 val run = pc.agent.run("Book a table for two").waitFor()
+run.messages().forEach { println("${it.from}: ${it.text}") }   // the conversation; run.conversation() adds earlier runs
 if (run.state == "question") run.reply(null, "Tuesday")   // it asked; one of its choices, if it gave some
 if (run.state == "approval") run.approve()
 val answer = pc.agent.ask("What's on the calendar today?")

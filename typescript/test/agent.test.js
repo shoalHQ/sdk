@@ -106,3 +106,22 @@ test("a question stops the wait, and reply answers it", async () => {
   await run.wait({ pollMs: 0 });
   assert.equal(run.answer, "blue");
 });
+
+test("a run as a conversation", async () => {
+  const msgs = [
+    { id: "r1:1", run: "r1", seq: 1, at: null, from: "person", type: "message", text: "Book a table" },
+    { id: "r1:4", run: "r1", seq: 4, at: null, from: "agent", type: "question", text: "Which time?",
+      question: { id: "q1", choices: ["7 pm", "8:30 pm"], state: "answered", answer: "8:30 pm" } },
+  ];
+  const { pc, calls } = await make({
+    "POST /computers/a1/runs": [201, { id: "r2", state: "waiting" }],
+    "GET /computers/a1/runs/r2/messages": [200, { run: { id: "r2" }, messages: msgs.slice(0, 1) }],
+    "GET /computers/a1/runs/r2/conversation": [200, { runs: [{ id: "r1" }, { id: "r2" }], messages: msgs, more: false }],
+  });
+  const run = await pc.agent.run("Book a table");
+  assert.equal((await run.messages())[0].from, "person");
+  const convo = await run.conversation();
+  assert.deepEqual(convo.runs.map((r) => r.id), ["r1", "r2"]);
+  assert.equal(convo.messages[1].question.answer, "8:30 pm");
+  assert.equal(calls.at(-1).path, "/api/v1/computers/a1/runs/r2/conversation");
+});

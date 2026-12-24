@@ -84,4 +84,27 @@ class ShoalComputerTest {
         assertEquals("/api/v1/computers/a1/runs/r1", server.takeRequest().path)
         server.shutdown()
     }
+
+    @Test
+    fun readsARunAsAConversation() = runBlocking {
+        val server = MockWebServer()
+        val question = """{"id":"r1:4","run":"r1","seq":4,"at":null,"from":"agent","type":"question","text":"Which time?","question":{"id":"q1","choices":["7 pm","8:30 pm"],"state":"answered","answer":"8:30 pm"}}"""
+        val person = """{"id":"r1:1","run":"r1","seq":1,"at":null,"from":"person","type":"message","text":"Book a table"}"""
+        server.enqueue(MockResponse().setBody("""{"id":"r2","state":"waiting"}"""))
+        server.enqueue(MockResponse().setBody("""{"run":{"id":"r2"},"messages":[$person]}"""))
+        server.enqueue(MockResponse().setBody("""{"runs":[{"id":"r1"},{"id":"r2"}],"messages":[$person,$question],"more":false}"""))
+        server.start()
+        val pc = ShoalComputer("a1", { ComputerSession("cs_1", java.time.Instant.now().plusSeconds(3600), "a1", null) },
+            baseUrl = server.url("/api/v1").toString().trimEnd('/'))
+        val run = pc.agent.getRun("r2")
+        assertEquals("person", run.messages().single().from)
+        val convo = run.conversation()
+        assertEquals(2, convo.runs.size)
+        assertEquals("8:30 pm", convo.messages[1].question?.answer)
+        assertEquals(listOf("7 pm", "8:30 pm"), convo.messages[1].question?.choices)
+        server.takeRequest()
+        assertEquals("/api/v1/computers/a1/runs/r2/messages", server.takeRequest().path)
+        assertEquals("/api/v1/computers/a1/runs/r2/conversation", server.takeRequest().path)
+        server.shutdown()
+    }
 }

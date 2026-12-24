@@ -117,3 +117,22 @@ async def test_question_and_reply():
     await run.wait(poll=0)
     assert run.answer == "blue"
     await shoal.close()
+
+
+async def test_messages_and_conversation():
+    msgs = [
+        {"id": "r1:1", "run": "r1", "seq": 1, "at": None, "from": "person", "type": "message", "text": "Book a table"},
+        {"id": "r1:4", "run": "r1", "seq": 4, "at": None, "from": "agent", "type": "question", "text": "Which time?",
+         "question": {"id": "q1", "choices": ["7 pm", "8:30 pm"], "state": "answered", "answer": "8:30 pm"}},
+    ]
+    shoal, pc, calls = await make({
+        ("POST", "/computers/a1/runs"): (201, {"id": "r2", "state": "waiting"}),
+        ("GET", "/computers/a1/runs/r2/messages"): (200, {"run": {"id": "r2"}, "messages": msgs[:1]}),
+        ("GET", "/computers/a1/runs/r2/conversation"): (200, {"runs": [{"id": "r1"}, {"id": "r2"}], "messages": msgs, "more": False}),
+    })
+    run = await pc.agent.run("Book a table")
+    assert (await run.messages())[0]["from"] == "person"
+    convo = await run.conversation()
+    assert [r["id"] for r in convo["runs"]] == ["r1", "r2"] and convo["messages"][1]["question"]["answer"] == "8:30 pm"
+    assert calls[-1][:2] == ("GET", "/api/v1/computers/a1/runs/r2/conversation")
+    await shoal.close()

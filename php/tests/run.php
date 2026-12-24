@@ -131,6 +131,24 @@ check(end($t->calls)['path'] === '/computers/a1/runs/r1/questions/q1', 'reply pa
 $run->wait(5, 0.001);
 check($run->answer === 'blue', 'answer after reply');
 
+// A run as a conversation
+$msgs = [
+    ['id' => 'r1:1', 'run' => 'r1', 'seq' => 1, 'from' => 'person', 'type' => 'message', 'text' => 'Book a table'],
+    ['id' => 'r1:4', 'run' => 'r1', 'seq' => 4, 'from' => 'agent', 'type' => 'question', 'text' => 'Which time?',
+        'question' => ['id' => 'q1', 'choices' => ['7 pm', '8:30 pm'], 'state' => 'answered', 'answer' => '8:30 pm']],
+];
+$t = new StubTransport([
+    'POST /computers' => [200, $pc],
+    'POST /computers/a1/runs' => [201, ['id' => 'r2', 'state' => 'waiting']],
+    'GET /computers/a1/runs/r2/messages' => [200, ['run' => ['id' => 'r2'], 'messages' => [$msgs[0]]]],
+    'GET /computers/a1/runs/r2/conversation' => [200, ['runs' => [['id' => 'r1'], ['id' => 'r2']], 'messages' => $msgs, 'more' => false]],
+]);
+$run = (new Shoal(transport: $t))->computer('a1')->agent()->run('Book a table');
+check($run->messages()[0]['from'] === 'person', 'messages');
+$convo = $run->conversation();
+check(count($convo['runs']) === 2 && $convo['messages'][1]['question']['answer'] === '8:30 pm', 'conversation');
+check(end($t->calls)['path'] === '/computers/a1/runs/r2/conversation', 'conversation path');
+
 // Refusal and a failed run
 $t = new StubTransport([
     'POST /computers' => [200, $pc],

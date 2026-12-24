@@ -228,6 +228,23 @@ public final class ShoalComputer: @unchecked Sendable {
             try await computer.call("GET", runPath + "/events", query: "?after=\(after)&wait=\(wait)")
         }
 
+        /// This run as a conversation, oldest first: what a person should see. Notes to the agent, its helpers and its
+        /// tool calls are left out.
+        public func messages() async throws -> [ConversationMessage] {
+            let v = try await computer.call("GET", runPath + "/messages")
+            return ConversationMessage.list(v["messages"])
+        }
+
+        /// This run and the runs it carries on from (`continued_from`), oldest first, as one conversation.
+        public func conversation() async throws -> Conversation {
+            let v = try await computer.call("GET", runPath + "/conversation")
+            let runs: [JSONValue]
+            if case .array(let a)? = v["runs"] { runs = a } else { runs = [] }
+            var more = false
+            if case .bool(let b)? = v["more"] { more = b }
+            return Conversation(runs: runs, messages: ConversationMessage.list(v["messages"]), more: more)
+        }
+
         /// Sends the running agent a message; it reads it at its next step.
         public mutating func message(_ text: String) async throws {
             data = try await computer.call("POST", runPath + "/messages", body: ["input": .string(text)])
@@ -278,4 +295,70 @@ extension NSLock {
         defer { unlock() }
         return try body()
     }
+}
+
+
+/// One entry of a run shown as a conversation. `from` is "person", "agent" or "shoal"; `type` is "message", "question",
+/// "approval" or "status"; `text` is always set.
+public struct ConversationMessage: Sendable, Identifiable, Equatable {
+    public let id: String
+    public let run: String
+    public let seq: Int
+    public let at: String?
+    public let from: String
+    public let type: String
+    public let text: String
+    public let question: Question?
+    public let approval: Approval?
+
+    /// A question it asked: `state` is "waiting", "answered" or "expired".
+    public struct Question: Sendable, Equatable {
+        public let id: String
+        public let choices: [String]?
+        public let state: String
+        public let answer: String?
+    }
+
+    /// A step it asked to take: `state` is "waiting", "approved", "denied" or "expired".
+    public struct Approval: Sendable, Equatable {
+        public let id: String
+        public let tool: String?
+        public let action: String?
+        public let state: String
+    }
+
+    init?(_ v: JSONValue) {
+        guard let id = v["id"]?.stringValue else { return nil }
+        self.id = id
+        run = v["run"]?.stringValue ?? ""
+        seq = Int(v["seq"]?.doubleValue ?? 0)
+        at = v["at"]?.stringValue
+        from = v["from"]?.stringValue ?? ""
+        type = v["type"]?.stringValue ?? ""
+        text = v["text"]?.stringValue ?? ""
+        if let q = v["question"], let qid = q["id"]?.stringValue {
+            var choices: [String]?
+            if case .array(let a)? = q["choices"] { choices = a.compactMap(\.stringValue) }
+            question = Question(id: qid, choices: choices, state: q["state"]?.stringValue ?? "", answer: q["answer"]?.stringValue)
+        } else {
+            question = nil
+        }
+        if let a = v["approval"], let aid = a["id"]?.stringValue {
+            approval = Approval(id: aid, tool: a["tool"]?.stringValue, action: a["action"]?.stringValue, state: a["state"]?.stringValue ?? "")
+        } else {
+            approval = nil
+        }
+    }
+
+    static func list(_ v: JSONValue?) -> [ConversationMessage] {
+        guard case .array(let a)? = v else { return [] }
+        return a.compactMap(ConversationMessage.init)
+    }
+}
+
+/// A run and the runs it carries on from, oldest first. `more` is true when earlier runs were left out.
+public struct Conversation: Sendable {
+    public let runs: [JSONValue]
+    public let messages: [ConversationMessage]
+    public let more: Bool
 }

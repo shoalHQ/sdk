@@ -47,6 +47,7 @@ run.waitFor();                                       // stops at "question" and 
 if ("question".equals(run.state())) run.reply(null, "Tuesday");
 if ("approval".equals(run.state())) run.approve();
 run.follow(step -> System.out.println(step.get("kind") + ": " + step.get("text")));
+run.messages().forEach(m -> System.out.println(m.get("from") + ": " + m.get("text")));  // the conversation
 ```
 
 MCP servers and skills:

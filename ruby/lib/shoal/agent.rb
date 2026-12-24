@@ -56,6 +56,19 @@ module Shoal
       end
     end
 
+    # This run as a conversation, oldest first: what a person should see. Each message is a hash with id, run, seq,
+    # at, from ("person", "agent" or "shoal"), type ("message", "question", "approval" or "status") and text; a
+    # question or approval also says how it ended. Notes to the agent, its helpers and its tool calls are left out.
+    def messages
+      t.request("GET", "#{path}/messages")["messages"]
+    end
+
+    # This run and the runs it carries on from (continued_from), oldest first, as one conversation:
+    # { "runs" => [...], "messages" => [...], "more" => bool }. more is true when earlier runs were left out.
+    def conversation
+      t.request("GET", "#{path}/conversation")
+    end
+
     # Send the running agent a message; it reads it at its next step.
     def message(text)
       load(t.request("POST", "#{path}/messages", body: { input: text }))

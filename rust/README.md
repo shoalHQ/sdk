@@ -39,6 +39,7 @@ let answer = agent.ask("Summarise today's mail").await?;
 
 let mut run = agent.run("Pay the open invoices").await?;
 run.wait(Duration::from_secs(600), Duration::from_secs(2)).await?;   // stops at "question" and "approval" too
+let messages = run.messages().await?;   // the conversation: what a person should see
 if run.state() == "question" {
     run.reply(None, "Tuesday").await?;
 }

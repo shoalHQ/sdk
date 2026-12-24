@@ -177,6 +177,21 @@ class Run:
                 if self.finished:
                     return
 
+    async def messages(self) -> List[Dict[str, Any]]:
+        """
+        This run as a conversation, oldest first: what a person should see. Each message has id, run, seq, at,
+        from ("person", "agent" or "shoal"), type ("message", "question", "approval" or "status") and text;
+        a question or approval also says how it ended. Notes to the agent, its helpers and its tool calls are left out.
+        """
+        return (await self._agent._t.request("GET", f"{self._path}/messages"))["messages"]
+
+    async def conversation(self) -> Dict[str, Any]:
+        """
+        This run and the runs it carries on from (continued_from), oldest first, as one conversation:
+        {"runs": [...], "messages": [...], "more": bool}. more is True when earlier runs were left out.
+        """
+        return await self._agent._t.request("GET", f"{self._path}/conversation")
+
     async def message(self, text: str) -> "Run":
         """Send the running agent a message; it reads it at its next step."""
         return self._load(await self._agent._t.request("POST", f"{self._path}/messages", json={"input": text}))
