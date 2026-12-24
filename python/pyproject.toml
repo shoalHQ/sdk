@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "useshoal"
-version = "0.3.2"
+version = "0.3.3"
 description = "Give each of your AI agents its own computer: the Python SDK for Shoal."
 readme = "README.md"
 requires-python = ">=3.9"

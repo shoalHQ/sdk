@@ -77,7 +77,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
         with: { ruby-version: "3.3" }
-      - uses: rubygems/configure-rubygems-credentials@v1.0.0
+      # owner: the RubyGems account that the first push through the pending publisher makes the gem's owner.
+      - uses: rubygems/configure-rubygems-credentials@main
+        with: { owner: "255023" }
       - run: gem build useshoal.gemspec && gem push "useshoal-$(cat ../VERSION).gem"
 
   crates:

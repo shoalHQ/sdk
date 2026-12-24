@@ -126,7 +126,7 @@ public final class ShoalComputer: @unchecked Sendable {
             var req = URLRequest(url: url)
             req.httpMethod = method
             req.setValue("Bearer \(s.token)", forHTTPHeaderField: "Authorization")
-            req.setValue("shoal-swift/0.3.2", forHTTPHeaderField: "User-Agent")
+            req.setValue("shoal-swift/0.3.3", forHTTPHeaderField: "User-Agent")
             if let body {
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.httpBody = try JSONEncoder().encode(body)
