@@ -208,6 +208,7 @@ export type ComputerData = {
     publish_url: string | null;
     endpoint_url: string | null;
     mail: string | null;
+    mail: string | null;
   } | null;
 };
 
