@@ -182,6 +182,7 @@ public final class ShoalTest {
         check(Json.stringify(j).equals("{\"a\":[1,2.5,\"x\\né\",true,null],\"b\":{}}"), "json round trip: " + Json.stringify(j));
 
         System.out.println(failures == 0 ? "all tests passed" : failures + " failed");
-        System.exit(failures == 0 ? 0 : 1);
+        // Exit only on failure: Maven runs this in its own JVM, and exiting on success ended the build before deploy.
+        if (failures > 0) System.exit(1);
     }
 }

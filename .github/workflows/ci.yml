@@ -82,7 +82,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - run: ./test.sh
-      - run: mvn -B -q -P release -Dgpg.skip -DskipTests package
+      - run: mvn -B -q -P release -Dgpg.skip -DskipTests package && ls target/shoal-*-sources.jar target/shoal-*-javadoc.jar
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install websockets

@@ -23,6 +23,7 @@
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <skipTests>false</skipTests>
   </properties>
   <!-- No dependencies: the JDK's HTTP client, JSON parser of our own, HMAC from javax.crypto. -->
   <build>
@@ -40,6 +41,7 @@
             <configuration>
               <mainClass>com.useshoal.ShoalTest</mainClass>
               <classpathScope>test</classpathScope>
+              <skip>${skipTests}</skip>
             </configuration>
           </execution>
         </executions>
