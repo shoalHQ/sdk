@@ -57,8 +57,11 @@ jobs:
       - working-directory: typescript
         run: npm ci && npm run build && npm publish --access public --provenance
         env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
+      # npm installs the SDK as a peer from the registry, which can take a minute to show the version just published.
       - working-directory: react-native
-        run: npm ci && npm run build && npm publish --access public --provenance
+        run: |
+          for i in $(seq 1 20); do npm view "@useshoal/sdk@$(cat ../VERSION)" version >/dev/null 2>&1 && break; sleep 15; done
+          npm ci && npm run build && npm publish --access public --provenance
         env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
 
   rubygems:
