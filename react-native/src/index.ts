@@ -14,6 +14,7 @@ import {
   streamFromLinks,
   type LinkSource,
   type Run,
+  type RunEvent,
   type SessionSource,
   type ShoalEvent,
   type EventStream,
@@ -150,10 +151,17 @@ export type AgentRunState = {
    * agent.answered or agent.failed. Never its tool calls.
    */
   steps: ShoalEvent[];
+  /**
+   * After open(): what was said in that run before you opened it, oldest first. Only the person's messages
+   * (kind "input") and the agent's (kind "assistant"). Empty after start() or followUp().
+   */
+  history: RunEvent[];
   /** True from start() until the run stops or waits on the person (a question or an approval). */
   busy: boolean;
   error: unknown;
   start: (input: string) => Promise<void>;
+  /** Opens an earlier run, from pc.agent.runs(), to show it and carry on: reply, message and followUp act on it. */
+  open: (runId: string) => Promise<void>;
   /** Carries on the conversation from the current run. */
   followUp: (input: string) => Promise<void>;
   message: (text: string) => Promise<void>;
@@ -176,6 +184,7 @@ export type AgentRunState = {
 export function useAgentRun(pc: AppComputer): AgentRunState {
   const [run, setRun] = useState<Run | null>(null);
   const [steps, setSteps] = useState<ShoalEvent[]>([]);
+  const [history, setHistory] = useState<RunEvent[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const current = useRef<Run | null>(null);
@@ -214,6 +223,7 @@ export function useAgentRun(pc: AppComputer): AgentRunState {
       const r = await go();
       current.current = r;
       setSteps([]);
+      setHistory([]);
       setRun(r);
       setBusy(!r.finished && r.state !== "approval" && r.state !== "question");
     } catch (e) {
@@ -237,9 +247,22 @@ export function useAgentRun(pc: AppComputer): AgentRunState {
   return {
     run,
     steps,
+    history,
     busy,
     error,
     start: (input) => track(() => pc.agent.run(input)),
+    open: async (runId) => {
+      await track(() => pc.agent.getRun(runId));
+      const r = current.current;
+      if (!r || r.id !== runId) return;
+      try {
+        const said: RunEvent[] = [];
+        for await (const e of r.events({ follow: false })) if (e.kind === "input" || e.kind === "assistant") said.push(e);
+        if (current.current === r) setHistory(said);
+      } catch (e) {
+        setError(e);
+      }
+    },
     followUp: (input) => track(() => (current.current ? current.current.followUp(input) : pc.agent.run(input))),
     message: (text) => act((r) => r.message(text)),
     reply: (answer, question) => act((r) => r.reply(question ?? null, answer)),

@@ -55,7 +55,9 @@ function Chat({ agentId, token }: { agentId: string; token: string }) {
 }
 ```
 
-- `useAgentRun(pc)` returns `{ run, steps, busy, error, start, followUp, message, reply, approve, deny, cancel }`.
+- `useAgentRun(pc)` returns `{ run, steps, history, busy, error, start, open, followUp, message, reply, approve, deny, cancel }`.
+  `open(runId)` opens an earlier run (an id from `pc.agent.runs()`): `history` holds what the person and the agent said in it, and
+  `message`, `followUp`, `reply`, `approve` and `deny` act on it.
   `steps` are what the person should see, as it happens: `agent.said`, `agent.question`, `agent.needs_approval`,
   `agent.sent`, then `agent.answered` or `agent.failed`. Never its tool calls.
 - `useShoalEvents(pc, { keep, enabled })` returns `{ events, last, connected, error }`.
