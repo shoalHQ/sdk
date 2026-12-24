@@ -1,7 +1,9 @@
 // A plain Kotlin library: Android apps use it as is (OkHttp and coroutines are Android's usual stack).
+import com.vanniktech.maven.publish.SonatypeHost
+
 plugins {
     kotlin("jvm") version "2.1.0"
-    `maven-publish`
+    id("com.vanniktech.maven.publish") version "0.30.0"
 }
 
 group = "com.useshoal"
@@ -24,11 +26,21 @@ kotlin { jvmToolchain(17) }
 
 tasks.test { useJUnitPlatform() }
 
-publishing {
-    publications {
-        create<MavenPublication>("maven") {
-            artifactId = "shoal-android"
-            from(components["java"])
+// Maven Central: sources, docs and signatures (the release workflow runs publishAndReleaseToMavenCentral).
+mavenPublishing {
+    publishToMavenCentral(SonatypeHost.CENTRAL_PORTAL, automaticRelease = true)
+    signAllPublications()
+    coordinates("com.useshoal", "shoal-android", version.toString())
+    pom {
+        name.set("Shoal for Android")
+        description.set("Follow and answer Shoal's agent in an Android app, with a computer session from your server.")
+        url.set("https://github.com/shoalHQ/sdk")
+        licenses { license { name.set("MIT"); url.set("https://opensource.org/licenses/MIT") } }
+        developers { developer { name.set("KloudLite Labs"); url.set("https://useshoal.com") } }
+        scm {
+            url.set("https://github.com/shoalHQ/sdk")
+            connection.set("scm:git:https://github.com/shoalHQ/sdk.git")
+            developerConnection.set("scm:git:https://github.com/shoalHQ/sdk.git")
         }
     }
 }

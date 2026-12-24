@@ -4,7 +4,7 @@ Give each of your AI agents its own computer. Async, on Tokio.
 
 ```toml
 [dependencies]
-useshoal = "0.2"
+useshoal = "0.3"
 tokio = { version = "1", features = ["full"] }
 serde_json = "1"
 ```

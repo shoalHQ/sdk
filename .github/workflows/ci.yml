@@ -5,6 +5,12 @@ on:
   pull_request:
 
 jobs:
+  versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/version.py check
+
   python:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: python } }
@@ -76,6 +82,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - run: ./test.sh
+      - run: mvn -B -q -P release -Dgpg.skip -DskipTests package
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install websockets

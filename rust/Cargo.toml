@@ -1,9 +1,10 @@
 [package]
 name = "useshoal"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.75"
 description = "Give each of your AI agents its own computer."
+readme = "README.md"
 license = "MIT"
 repository = "https://github.com/shoalHQ/sdk"
 homepage = "https://useshoal.com"

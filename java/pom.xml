@@ -5,16 +5,20 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>com.useshoal</groupId>
   <artifactId>shoal</artifactId>
-  <version>0.2.0</version>
+  <version>0.3.0</version>
   <name>Shoal</name>
   <description>Give each of your AI agents its own computer.</description>
   <url>https://github.com/shoalHQ/sdk</url>
   <licenses>
     <license><name>MIT</name><url>https://opensource.org/licenses/MIT</url></license>
   </licenses>
+  <developers>
+    <developer><name>KloudLite Labs</name><url>https://useshoal.com</url></developer>
+  </developers>
   <scm>
     <url>https://github.com/shoalHQ/sdk</url>
     <connection>scm:git:https://github.com/shoalHQ/sdk.git</connection>
+    <developerConnection>scm:git:https://github.com/shoalHQ/sdk.git</developerConnection>
   </scm>
   <properties>
     <maven.compiler.release>17</maven.compiler.release>
@@ -42,4 +46,45 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <!-- mvn -P release deploy: sources, docs and signatures, sent to Maven Central (the release workflow runs it). -->
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-source-plugin</artifactId>
+            <version>3.3.1</version>
+            <executions><execution><id>sources</id><goals><goal>jar-no-fork</goal></goals></execution></executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-javadoc-plugin</artifactId>
+            <version>3.11.2</version>
+            <configuration><doclint>none</doclint><quiet>true</quiet></configuration>
+            <executions><execution><id>javadoc</id><goals><goal>jar</goal></goals></execution></executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.7</version>
+            <configuration><gpgArguments><arg>--pinentry-mode</arg><arg>loopback</arg></gpgArguments></configuration>
+            <executions><execution><id>sign</id><phase>verify</phase><goals><goal>sign</goal></goals></execution></executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.7.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <autoPublish>true</autoPublish>
+              <waitUntil>published</waitUntil>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

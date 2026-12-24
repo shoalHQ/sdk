@@ -1,0 +1,46 @@
+{
+    "name": "useshoal/shoal",
+    "description": "Give each of your AI agents its own computer.",
+    "type": "library",
+    "keywords": [
+        "ai",
+        "agents",
+        "sandbox",
+        "mcp",
+        "shoal"
+    ],
+    "homepage": "https://useshoal.com",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "KloudLite Labs",
+            "homepage": "https://useshoal.com"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/shoalHQ/sdk/issues",
+        "source": "https://github.com/shoalHQ/sdk"
+    },
+    "require": {
+        "php": ">=8.1",
+        "ext-curl": "*",
+        "ext-json": "*"
+    },
+    "autoload": {
+        "classmap": [
+            "php/src/"
+        ]
+    },
+    "scripts": {
+        "test": "php php/tests/run.php"
+    },
+    "archive": {
+        "exclude": [
+            "/*",
+            "!/php",
+            "!/composer.json",
+            "!/LICENSE",
+            "/php/tests"
+        ]
+    }
+}

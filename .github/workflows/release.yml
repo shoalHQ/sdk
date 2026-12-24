@@ -1,0 +1,154 @@
+# Publishes every SDK when a tag like v0.3.0 is pushed. The tag must match VERSION.
+#
+# Each registry has its own switch, a repository variable set to "true" under Settings → Secrets and variables →
+# Actions → Variables, so a registry is published only once its account is set up (RELEASING.md says how):
+#   PUBLISH_PYPI  PUBLISH_NPM  PUBLISH_RUBYGEMS  PUBLISH_CRATES  PUBLISH_MAVEN
+# Go, Swift and Packagist need no switch: they read the tags of this repository.
+name: release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          python3 scripts/version.py check
+          v="$(cat VERSION)"
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME doesn't match VERSION $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+  pypi:
+    needs: check
+    if: vars.PUBLISH_PYPI == 'true'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write # trusted publishing: no token stored here
+    defaults: { run: { working-directory: python } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install build && python -m build
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with: { packages-dir: python/dist }
+
+  npm:
+    needs: check
+    if: vars.PUBLISH_NPM == 'true'
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      id-token: write # provenance: npm shows which commit and workflow built each version
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, registry-url: "https://registry.npmjs.org" }
+      - working-directory: typescript
+        run: npm ci && npm run build && npm publish --access public --provenance
+        env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
+      - working-directory: react-native
+        run: npm ci && npm run build && npm publish --access public --provenance
+        env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
+
+  rubygems:
+    needs: check
+    if: vars.PUBLISH_RUBYGEMS == 'true'
+    runs-on: ubuntu-latest
+    environment: rubygems
+    defaults: { run: { working-directory: ruby } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with: { ruby-version: "3.3" }
+      - run: gem build useshoal.gemspec && gem push "useshoal-$(cat ../VERSION).gem"
+        env: { GEM_HOST_API_KEY: "${{ secrets.RUBYGEMS_API_KEY }}" }
+
+  crates:
+    needs: check
+    if: vars.PUBLISH_CRATES == 'true'
+    runs-on: ubuntu-latest
+    environment: crates
+    defaults: { run: { working-directory: rust } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo publish
+        env: { CARGO_REGISTRY_TOKEN: "${{ secrets.CARGO_REGISTRY_TOKEN }}" }
+
+  maven-java:
+    needs: check
+    if: vars.PUBLISH_MAVEN == 'true'
+    runs-on: ubuntu-latest
+    environment: maven
+    defaults: { run: { working-directory: java } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          server-id: central
+          server-username: CENTRAL_USERNAME
+          server-password: CENTRAL_PASSWORD
+          gpg-private-key: ${{ secrets.GPG_PRIVATE_KEY }}
+          gpg-passphrase: GPG_PASSPHRASE
+      - run: mvn -B -P release -DskipTests deploy
+        env:
+          CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
+          CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+
+  maven-android:
+    needs: check
+    if: vars.PUBLISH_MAVEN == 'true'
+    runs-on: ubuntu-latest
+    environment: maven
+    defaults: { run: { working-directory: android } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - run: gradle publishAndReleaseToMavenCentral --no-daemon --no-configuration-cache
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.GPG_PRIVATE_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.GPG_PASSPHRASE }}
+
+  # Go reads this repository by tag; a module in a folder needs a tag with the folder's name in front.
+  go:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git tag "go/v${{ needs.check.outputs.version }}" && git push origin "go/v${{ needs.check.outputs.version }}"
+          # Ask the Go module proxy for it, so pkg.go.dev lists it straight away.
+          GOPROXY=https://proxy.golang.org go list -m "github.com/shoalHQ/sdk/go@v${{ needs.check.outputs.version }}" || true
+
+  github-release:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: v${{ needs.check.outputs.version }}
+          generate_release_notes: true

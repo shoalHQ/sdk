@@ -12,7 +12,7 @@ namespace Shoal;
  */
 class Shoal
 {
-    public const VERSION = '0.2.0';
+    public const VERSION = '0.3.0';
     public const DEFAULT_BASE_URL = 'https://dev.useshoal.com/api/v1';
 
     public readonly Transport $transport;
