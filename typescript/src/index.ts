@@ -10,7 +10,6 @@
 export const VERSION = "0.3.0";
 const DEFAULT_BASE_URL = "https://dev.useshoal.com/api/v1";
 
-export type Size = "512mb" | "1gb" | "2gb" | "4gb";
 
 /* ───────── Errors ───────── */
 
@@ -189,10 +188,8 @@ export type ComputerData = {
   blueprint: string;
   image_version: number | null;
   upgrade_available: boolean;
-  size: Size;
   labels: string[];
   internet: boolean;
-  stop_when_idle: boolean;
   /** Who its mail may go to, besides people who wrote to it and your team. */
   mail_allow: string[];
   storage_bytes: number;
@@ -225,9 +222,7 @@ export type Blueprint = {
   slug: string;
   description: string;
   tools: string[];
-  size: Size;
   internet: boolean;
-  stop_when_idle: boolean;
   secret_names: string[];
   image: {
     ready_version: number | null;
@@ -303,10 +298,8 @@ export type Invoice = {
 
 export type ComputerOptions = {
   blueprint?: string;
-  size?: Size;
   labels?: string[];
   internet?: boolean;
-  stop_when_idle?: boolean;
   metadata?: Record<string, unknown>;
 };
 
@@ -346,10 +339,8 @@ export class Computer implements ComputerData {
   blueprint!: string;
   image_version!: number | null;
   upgrade_available!: boolean;
-  size!: Size;
   labels!: string[];
   internet!: boolean;
-  stop_when_idle!: boolean;
   mail_allow!: string[];
   addresses?: ComputerData["addresses"];
   storage_bytes!: number;
@@ -387,11 +378,9 @@ export class Computer implements ComputerData {
   async refresh() {
     return this.load(await this.t.request<ComputerData>("GET", this.path));
   }
-  /** Change settings. The size can only change while the computer is stopped. */
+  /** Change settings: outbound internet and metadata. */
   async update(changes: {
-    size?: Size;
     internet?: boolean;
-    stop_when_idle?: boolean;
     metadata?: Record<string, unknown>;
   }) {
     return this.load(
@@ -401,7 +390,7 @@ export class Computer implements ComputerData {
       }),
     );
   }
-  /** Move a stopped computer to its blueprint's newest image. Files and data stay. */
+  /** Move a computer to its blueprint's newest image. Files and data stay. */
   async upgrade() {
     return this.load(
       await this.t.request<ComputerData>("POST", `${this.path}/upgrade`),
@@ -769,9 +758,7 @@ export class Blueprints {
       init_script?: string;
       description?: string;
       tools?: string[];
-      size?: Size;
       internet?: boolean;
-      stop_when_idle?: boolean;
       secret_names?: string[];
       note?: string;
     },

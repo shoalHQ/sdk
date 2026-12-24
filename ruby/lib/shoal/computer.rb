@@ -22,8 +22,8 @@ module Shoal
 
   # One agent's computer. Get it with Client#computer.
   class Computer
-    FIELDS = %w[id agent_id status last_active_at blueprint image_version upgrade_available size labels internet
-                stop_when_idle mail_allow storage_bytes metadata mcp_url mcp_key rap_url callback_url addresses
+    FIELDS = %w[id agent_id status last_active_at blueprint image_version upgrade_available labels internet
+                mail_allow storage_bytes metadata mcp_url mcp_key rap_url callback_url addresses
                 created_at last_run_at].freeze
     attr_reader(*FIELDS)
 
@@ -52,13 +52,13 @@ module Shoal
       load(@t.request("GET", path))
     end
 
-    # Change settings. The size can only change while the computer is stopped.
-    def update(size: nil, internet: nil, stop_when_idle: nil, metadata: nil)
-      body = Shoal.compact(size: size, internet: internet, stop_when_idle: stop_when_idle, metadata: metadata)
+    # Change settings: outbound internet and metadata.
+    def update(internet: nil, metadata: nil)
+      body = Shoal.compact(internet: internet, metadata: metadata)
       load(@t.request("PATCH", path, body: body, retry_safe: true))
     end
 
-    # Move a stopped computer to its blueprint's newest image. Files and data stay.
+    # Move a computer to its blueprint's newest image. Files and data stay.
     def upgrade
       load(@t.request("POST", "#{path}/upgrade"))
     end
@@ -107,10 +107,9 @@ module Shoal
     end
 
     # Create or update a blueprint. A changed init script queues a new image build.
-    def put(slug, init_script: nil, description: nil, tools: nil, size: nil, internet: nil, stop_when_idle: nil,
-            secret_names: nil, note: nil)
-      body = Shoal.compact(init_script: init_script, description: description, tools: tools, size: size,
-                           internet: internet, stop_when_idle: stop_when_idle, secret_names: secret_names, note: note)
+    def put(slug, init_script: nil, description: nil, tools: nil, internet: nil, secret_names: nil, note: nil)
+      body = Shoal.compact(init_script: init_script, description: description, tools: tools,
+                           internet: internet, secret_names: secret_names, note: note)
       @t.request("PUT", "/blueprints/#{Shoal.seg(slug)}", body: body)
     end
   end

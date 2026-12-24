@@ -18,12 +18,12 @@ async def shoal():
 
 async def test_computer_lifecycle(shoal: Shoal):
     agent = f"sdk-py-{uuid.uuid4().hex[:8]}"
-    pc = await shoal.computer(agent, size="1gb", metadata={"from": "test"})
-    assert pc.agent_id == agent and pc.size == "1gb" and pc.status in ("working", "idle")
-    again = await shoal.computer(agent, size="4gb")
-    assert again.id == pc.id and again.size == "1gb"
-    await pc.update(size="2gb", internet=True)
-    assert pc.size == "2gb" and pc.internet
+    pc = await shoal.computer(agent, metadata={"from": "test"})
+    assert pc.agent_id == agent and pc.status in ("working", "idle")
+    again = await shoal.computer(agent, metadata={"from": "other"})
+    assert again.id == pc.id and again.metadata == {"from": "test"}
+    await pc.update(internet=True)
+    assert pc.internet
     assert agent in [c.agent_id async for c in shoal.computers()]
 
     await pc.secrets.set("SDK_TOKEN", "s3cret")
@@ -47,7 +47,7 @@ async def test_validation(shoal: Shoal):
 
 
 async def test_blueprints_usage(shoal: Shoal):
-    bp = await shoal.blueprints.put("sdk-py-test", init_script="#!/bin/bash\necho hi\n", tools=["files", "data"], size="1gb")
+    bp = await shoal.blueprints.put("sdk-py-test", init_script="#!/bin/bash\necho hi\n", tools=["files", "data"])
     assert bp["tools"] == ["files", "data"]
     assert any(b["slug"] == "sdk-py-test" for b in await shoal.blueprints.list())
     u = await shoal.usage(by="day")

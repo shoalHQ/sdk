@@ -70,8 +70,8 @@ impl Shoal {
         Shoal { t }
     }
 
-    /// The computer for this agent id. The first call creates it with these options (blueprint, size, labels,
-    /// internet, stop_when_idle, metadata, as JSON); every later call returns the same computer unchanged.
+    /// The computer for this agent id. The first call creates it with these options (blueprint, labels,
+    /// internet, mail_allow, metadata, as JSON); every later call returns the same computer unchanged.
     pub async fn computer(&self, agent_id: &str, options: Value) -> Result<Computer> {
         let mut body = match options {
             Value::Object(m) => m,
@@ -189,13 +189,9 @@ pub struct ComputerData {
     pub status: String,
     pub blueprint: Option<String>,
     #[serde(default)]
-    pub size: String,
-    #[serde(default)]
     pub labels: Vec<String>,
     #[serde(default)]
     pub internet: bool,
-    #[serde(default)]
-    pub stop_when_idle: bool,
     #[serde(default)]
     pub upgrade_available: bool,
     pub storage_bytes: Option<u64>,
@@ -255,13 +251,13 @@ impl Computer {
         Ok(())
     }
 
-    /// Changes size, internet, stop_when_idle or metadata. The size only changes while it is stopped.
+    /// Changes internet, labels, mail_allow or metadata.
     pub async fn update(&mut self, changes: Value) -> Result<()> {
         self.data = self.t.request(Method::PATCH, &self.path(), Some(&changes), &[], Some(true)).await?;
         Ok(())
     }
 
-    /// Moves a stopped computer to its blueprint's newest image. Files and data stay.
+    /// Moves a computer to its blueprint's newest image. Files and data stay.
     pub async fn upgrade(&mut self) -> Result<()> {
         self.data = self.t.request(Method::POST, &format!("{}/upgrade", self.path()), None, &[], None).await?;
         Ok(())

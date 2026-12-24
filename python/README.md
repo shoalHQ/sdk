@@ -12,7 +12,7 @@ from shoal import Shoal
 async with Shoal() as shoal:          # reads SHOAL_API_KEY
     pc = await shoal.computer("agent-0042", blueprint="bookkeeper")
     await pc.secrets.set("QUICKBOOKS_TOKEN", token)
-    print(pc.status, pc.size)
+    print(pc.status, pc.agent_id)
 ```
 
 Let Shoal run the agent on the computer, with your model key:

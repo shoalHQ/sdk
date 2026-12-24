@@ -57,7 +57,7 @@ async fn computers_agent_runs() {
     let p = polls.clone();
     let base = serve(
         Arc::new(move |m, path, _b| match (m, path) {
-            ("POST", "/computers") => (201, json!({ "id": "cmp_1", "agent_id": "a1", "status": "idle", "size": "1gb" })),
+            ("POST", "/computers") => (201, json!({ "id": "cmp_1", "agent_id": "a1", "status": "idle" })),
             ("GET", "/computers/missing") => (404, json!({ "error": { "code": "not_found", "message": "nope" } })),
             ("PUT", "/computers/a1/agent/mcp") => (200, json!({ "servers": [{ "name": "crm", "status": "Ready" }] })),
             ("POST", "/computers/a1/runs") => (201, json!({ "id": "r1", "state": "queued" })),

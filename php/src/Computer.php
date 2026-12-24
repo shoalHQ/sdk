@@ -11,10 +11,8 @@ namespace Shoal;
  * @property-read string $agent_id
  * @property-read string $status        "working" when a tool ran in the last two minutes, else "idle"
  * @property-read ?string $blueprint
- * @property-read string $size
  * @property-read array $labels
  * @property-read bool $internet
- * @property-read bool $stop_when_idle
  * @property-read bool $upgrade_available
  * @property-read ?int $storage_bytes
  * @property-read array $metadata
@@ -73,14 +71,14 @@ class Computer
         return $this;
     }
 
-    /** Changes size, internet, stop_when_idle or metadata. The size only changes while it is stopped. */
+    /** Changes internet, labels, mail_allow or metadata. */
     public function update(array $changes): static
     {
         $this->data = $this->t->request('PATCH', $this->path(), $changes, retry: true);
         return $this;
     }
 
-    /** Moves a stopped computer to its blueprint's newest image. Files and data stay. */
+    /** Moves a computer to its blueprint's newest image. Files and data stay. */
     public function upgrade(): static
     {
         $this->data = $this->t->request('POST', $this->path() . '/upgrade');

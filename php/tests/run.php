@@ -53,7 +53,7 @@ function throws(string $class, callable $fn, string $what): ?Throwable
     return null;
 }
 
-$pc = ['id' => 'cmp_1', 'agent_id' => 'a1', 'status' => 'idle', 'size' => '1gb'];
+$pc = ['id' => 'cmp_1', 'agent_id' => 'a1', 'status' => 'idle'];
 
 // Computers, secrets, errors
 $t = new StubTransport([

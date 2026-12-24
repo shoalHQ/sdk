@@ -41,8 +41,8 @@ class Shoal
     }
 
     /**
-     * The computer for this agent id. The first call creates it with these options (blueprint, size, labels,
-     * internet, stop_when_idle, metadata); every later call returns the same computer unchanged.
+     * The computer for this agent id. The first call creates it with these options (blueprint, labels,
+     * internet, mail_allow, metadata); every later call returns the same computer unchanged.
      */
     public function computer(string $agentId, array $options = []): Computer
     {

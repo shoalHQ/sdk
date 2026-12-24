@@ -62,7 +62,7 @@ public final class ShoalTest {
         return (c, all) -> new Answer(status, body);
     }
 
-    static final Map<String, Object> PC = Map.of("id", "cmp_1", "agent_id", "a1", "status", "idle", "size", "1gb");
+    static final Map<String, Object> PC = Map.of("id", "cmp_1", "agent_id", "a1", "status", "idle");
 
     public static void main(String[] args) throws Exception {
         // Computers, secrets, errors

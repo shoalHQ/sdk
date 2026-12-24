@@ -23,8 +23,8 @@ def server(routes):
     return handle, calls
 
 
-PC = {"id": "cmp_1", "agent_id": "a1", "status": "idle", "blueprint": "default", "size": "1gb", "labels": [], "internet": False,
-      "stop_when_idle": True, "storage_bytes": 0, "metadata": {}}
+PC = {"id": "cmp_1", "agent_id": "a1", "status": "idle", "blueprint": "default", "labels": [], "internet": False,
+      "storage_bytes": 0, "metadata": {}}
 
 
 async def make(routes):

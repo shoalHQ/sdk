@@ -6,16 +6,6 @@ import (
 	"strconv"
 )
 
-// Size of a computer's memory.
-type Size string
-
-const (
-	Size512MB Size = "512mb"
-	Size1GB   Size = "1gb"
-	Size2GB   Size = "2gb"
-	Size4GB   Size = "4gb"
-)
-
 // Computer is one agent's computer. Get it with Client.Computer.
 type Computer struct {
 	ID               string            `json:"id"`
@@ -25,10 +15,8 @@ type Computer struct {
 	Blueprint        string            `json:"blueprint"`
 	ImageVersion     *int              `json:"image_version"`
 	UpgradeAvailable bool              `json:"upgrade_available"`
-	Size             Size              `json:"size"`
 	Labels           []string          `json:"labels"`
 	Internet         bool              `json:"internet"`
-	StopWhenIdle     bool              `json:"stop_when_idle"`
 	MailAllow        []string          `json:"mail_allow"`
 	StorageBytes     int64             `json:"storage_bytes"`
 	Metadata         map[string]any    `json:"metadata"`
@@ -56,10 +44,8 @@ func (pc *Computer) Agent() *Agent {
 // ComputerOptions apply when a computer is created; later calls return it unchanged.
 type ComputerOptions struct {
 	Blueprint    string         `json:"blueprint,omitempty"`
-	Size         Size           `json:"size,omitempty"`
 	Labels       []string       `json:"labels,omitempty"`
 	Internet     *bool          `json:"internet,omitempty"`
-	StopWhenIdle *bool          `json:"stop_when_idle,omitempty"`
 	Metadata     map[string]any `json:"metadata,omitempty"`
 }
 
@@ -71,17 +57,11 @@ func (c *Client) Computer(ctx context.Context, agentID string, opts *ComputerOpt
 		if opts.Blueprint != "" {
 			body["blueprint"] = opts.Blueprint
 		}
-		if opts.Size != "" {
-			body["size"] = opts.Size
-		}
 		if opts.Labels != nil {
 			body["labels"] = opts.Labels
 		}
 		if opts.Internet != nil {
 			body["internet"] = *opts.Internet
-		}
-		if opts.StopWhenIdle != nil {
-			body["stop_when_idle"] = *opts.StopWhenIdle
 		}
 		if opts.Metadata != nil {
 			body["metadata"] = opts.Metadata
@@ -130,11 +110,9 @@ func (pc *Computer) Refresh(ctx context.Context) error {
 	return pc.c.do(ctx, request{method: "GET", path: pc.path()}, pc)
 }
 
-// ComputerChanges are the settings Update can change. The size only changes while the computer is stopped.
+// ComputerChanges are the settings Update can change.
 type ComputerChanges struct {
-	Size         Size           `json:"size,omitempty"`
 	Internet     *bool          `json:"internet,omitempty"`
-	StopWhenIdle *bool          `json:"stop_when_idle,omitempty"`
 	Metadata     map[string]any `json:"metadata,omitempty"`
 }
 
@@ -143,7 +121,7 @@ func (pc *Computer) Update(ctx context.Context, ch ComputerChanges) error {
 	return pc.c.do(ctx, request{method: "PATCH", path: pc.path(), body: ch, retry: yes()}, pc)
 }
 
-// Upgrade moves a stopped computer to its blueprint's newest image. Files and data stay.
+// Upgrade moves a computer to its blueprint's newest image. Files and data stay.
 func (pc *Computer) Upgrade(ctx context.Context) error {
 	return pc.c.do(ctx, request{method: "POST", path: pc.path() + "/upgrade"}, pc)
 }
@@ -234,9 +212,7 @@ type BlueprintSpec struct {
 	InitScript   string   `json:"init_script,omitempty"`
 	Description  string   `json:"description,omitempty"`
 	Tools        []string `json:"tools,omitempty"`
-	Size         Size     `json:"size,omitempty"`
 	Internet     *bool    `json:"internet,omitempty"`
-	StopWhenIdle *bool    `json:"stop_when_idle,omitempty"`
 	SecretNames  []string `json:"secret_names,omitempty"`
 	Note         string   `json:"note,omitempty"`
 }

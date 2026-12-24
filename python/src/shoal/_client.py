@@ -18,7 +18,6 @@ __all__ = ["Shoal", "Computer", "Secret", "McpServer"]
 DEFAULT_BASE_URL = "https://dev.useshoal.com/api/v1"
 VERSION = "0.2.0"
 
-Size = Literal["512mb", "1gb", "2gb", "4gb"]
 
 _UNSET: Any = object()
 
@@ -119,10 +118,8 @@ class Computer:
     blueprint: str
     image_version: int | None
     upgrade_available: bool
-    size: str
     labels: list[str]
     internet: bool
-    stop_when_idle: bool
     mail_allow: list[str] | None  # who its mail may go to, besides people who wrote and the team
     storage_bytes: int
     metadata: dict[str, Any]
@@ -171,17 +168,15 @@ class Computer:
     async def update(
         self,
         *,
-        size: Size | None = None,
         internet: bool | None = None,
-        stop_when_idle: bool | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> "Computer":
-        """Change settings. The size can only change while the computer is stopped."""
-        body = _clean({"size": size, "internet": internet, "stop_when_idle": stop_when_idle, "metadata": metadata})
+        """Change settings: outbound internet and metadata."""
+        body = _clean({"internet": internet, "metadata": metadata})
         return self._load(await self._t.request("PATCH", self._path, json=body, retry=True))
 
     async def upgrade(self) -> "Computer":
-        """Move a stopped computer to its blueprint's newest image. Files and data stay."""
+        """Move a computer to its blueprint's newest image. Files and data stay."""
         return self._load(await self._t.request("POST", f"{self._path}/upgrade"))
 
     async def delete(self) -> None:
@@ -213,9 +208,7 @@ class Blueprints:
         init_script: str | None = None,
         description: str | None = None,
         tools: list[str] | None = None,
-        size: Size | None = None,
         internet: bool | None = None,
-        stop_when_idle: bool | None = None,
         secret_names: list[str] | None = None,
         note: str | None = None,
     ) -> dict[str, Any]:
@@ -225,9 +218,7 @@ class Blueprints:
                 "init_script": init_script,
                 "description": description,
                 "tools": tools,
-                "size": size,
                 "internet": internet,
-                "stop_when_idle": stop_when_idle,
                 "secret_names": secret_names,
                 "note": note,
             }
@@ -275,10 +266,8 @@ class Shoal:
         agent_id: str,
         *,
         blueprint: str | None = None,
-        size: Size | None = None,
         labels: list[str] | None = None,
         internet: bool | None = None,
-        stop_when_idle: bool | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> Computer:
         """
@@ -289,10 +278,8 @@ class Shoal:
             {
                 "agent_id": agent_id,
                 "blueprint": blueprint,
-                "size": size,
                 "labels": labels,
                 "internet": internet,
-                "stop_when_idle": stop_when_idle,
                 "metadata": metadata,
             }
         )

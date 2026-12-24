@@ -53,7 +53,7 @@ func fixed(status int, out any) func(map[string]any, *http.Request) (int, any) {
 	return func(map[string]any, *http.Request) (int, any) { return status, out }
 }
 
-var pcJSON = map[string]any{"id": "cmp_1", "agent_id": "a1", "status": "idle", "size": "1gb"}
+var pcJSON = map[string]any{"id": "cmp_1", "agent_id": "a1", "status": "idle"}
 
 func TestComputerAndSecrets(t *testing.T) {
 	c, calls := stub(t, map[string]func(map[string]any, *http.Request) (int, any){
@@ -62,7 +62,7 @@ func TestComputerAndSecrets(t *testing.T) {
 		"GET /computers/missing":          fixed(404, map[string]any{"error": map[string]any{"code": "not_found", "message": "Computer for agent missing not found"}}),
 	})
 	ctx := context.Background()
-	pc, err := c.Computer(ctx, "a1", &ComputerOptions{Size: Size1GB, Blueprint: "books"})
+	pc, err := c.Computer(ctx, "a1", &ComputerOptions{Blueprint: "books"})
 	if err != nil || pc.AgentID != "a1" {
 		t.Fatalf("computer: %v %+v", err, pc)
 	}

@@ -26,7 +26,7 @@ class StubTransport < Shoal::Transport
 end
 
 class ShoalTest < Minitest::Test
-  PC = { "id" => "cmp_1", "agent_id" => "a1", "status" => "idle", "size" => "1gb" }.freeze
+  PC = { "id" => "cmp_1", "agent_id" => "a1", "status" => "idle" }.freeze
 
   def client(routes)
     t = StubTransport.new({ "POST /computers" => [200, PC] }.merge(routes))

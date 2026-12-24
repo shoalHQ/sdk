@@ -18,10 +18,8 @@ public final class Computer {
     /** "working" when a tool ran in the last two minutes, else "idle". */
     public String status() { return d.str("status"); }
     public String blueprint() { return d.str("blueprint"); }
-    public String size() { return d.str("size"); }
     public List<String> labels() { return d.list("labels"); }
     public boolean internet() { return d.bool("internet"); }
-    public boolean stopWhenIdle() { return d.bool("stop_when_idle"); }
     public boolean upgradeAvailable() { return d.bool("upgrade_available"); }
     public Long storageBytes() { return d.num("storage_bytes"); }
     public Map<String, Object> metadata() { return d.map("metadata"); }
@@ -51,13 +49,13 @@ public final class Computer {
         return this;
     }
 
-    /** Changes settings: size, internet, stop_when_idle, metadata. The size only changes while it is stopped. */
+    /** Changes settings: internet, labels, mail_allow, metadata. */
     public Computer update(Map<String, Object> changes) {
         d = new Data(t.request("PATCH", path(), changes, null, true));
         return this;
     }
 
-    /** Moves a stopped computer to its blueprint's newest image. Files and data stay. */
+    /** Moves a computer to its blueprint's newest image. Files and data stay. */
     public Computer upgrade() {
         d = new Data(t.request("POST", path() + "/upgrade", null, null, null));
         return this;

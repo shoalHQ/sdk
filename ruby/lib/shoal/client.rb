@@ -21,9 +21,9 @@ module Shoal
 
     # The computer for this agent id. The first call creates it with these options; every later call returns the
     # same computer unchanged. Use Computer#update to change it.
-    def computer(agent_id, blueprint: nil, size: nil, labels: nil, internet: nil, stop_when_idle: nil, metadata: nil)
-      body = Shoal.compact(agent_id: agent_id, blueprint: blueprint, size: size, labels: labels, internet: internet,
-                           stop_when_idle: stop_when_idle, metadata: metadata)
+    def computer(agent_id, blueprint: nil, labels: nil, internet: nil, metadata: nil)
+      body = Shoal.compact(agent_id: agent_id, blueprint: blueprint, labels: labels, internet: internet,
+                           metadata: metadata)
       Computer.new(@t, @t.request("POST", "/computers", body: body, retry_safe: true))
     end
 
