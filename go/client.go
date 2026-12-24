@@ -22,7 +22,7 @@ import (
 )
 
 // Version of this SDK, sent in the User-Agent header.
-const Version = "0.3.6"
+const Version = "0.3.7"
 
 // DefaultBaseURL is Shoal's API.
 const DefaultBaseURL = "https://dev.useshoal.com/api/v1"
