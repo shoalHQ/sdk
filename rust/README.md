@@ -48,7 +48,7 @@ if run.state() == "approval" {
 }
 ```
 
-MCP servers and skills: `agent.set_mcp_servers(json!([...]))`, `agent.set_skills(json!([...]))`. Header values may
+MCP servers belong to the computer (`pc.set_mcp_servers(json!([...]))`, which code mode and the agent both call); skills to the agent (`agent.set_skills(json!([...]))`). Header values may
 use `{{secret:NAME}}`.
 
 ## Live events

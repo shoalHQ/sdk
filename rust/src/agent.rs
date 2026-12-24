@@ -41,13 +41,15 @@ impl Agent {
         Ok(())
     }
 
-    /// Remote MCP servers the agent and its scripts can call, each with its last check.
+    /// The computer's remote MCP servers.
+    #[deprecated(note = "use Computer::mcp_servers, the same list")]
     pub async fn mcp_servers(&self) -> Result<Vec<Value>> {
         let v: Value = self.t.request(Method::GET, &format!("{}/mcp", self.path), None, &[], None).await?;
         Ok(list(&v, "servers"))
     }
 
-    /// Replaces them: each `{ name, url, headers, tools }`. Header values may use `{{secret:NAME}}`.
+    /// Replaces the computer's remote MCP servers.
+    #[deprecated(note = "use Computer::set_mcp_servers, the same list")]
     pub async fn set_mcp_servers(&self, servers: Value) -> Result<Vec<Value>> {
         let v: Value = self.t.request(Method::PUT, &format!("{}/mcp", self.path), Some(&json!({ "servers": servers })), &[], None).await?;
         Ok(list(&v, "servers"))

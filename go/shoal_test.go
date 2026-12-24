@@ -89,7 +89,7 @@ func TestAgentRunWaitApprove(t *testing.T) {
 	c, calls := stub(t, map[string]func(map[string]any, *http.Request) (int, any){
 		"POST /computers":         fixed(200, pcJSON),
 		"PUT /computers/a1/agent": fixed(200, map[string]any{"enabled": true, "settings": map[string]any{"provider": "openai", "model": "m"}}),
-		"PUT /computers/a1/agent/mcp": func(b map[string]any, _ *http.Request) (int, any) {
+		"PUT /computers/a1/mcp-servers": func(b map[string]any, _ *http.Request) (int, any) {
 			return 200, map[string]any{"servers": []any{map[string]any{"name": "crm", "url": "https://crm.test/mcp", "status": "Ready"}}}
 		},
 		"POST /computers/a1/runs": fixed(201, map[string]any{"id": "r1", "state": "queued"}),
@@ -124,7 +124,7 @@ func TestAgentRunWaitApprove(t *testing.T) {
 	if got := (*calls)[1].Body; got["provider"] != "openai" || got["wake_on"].([]any)[0] != "mail" {
 		t.Fatalf("configure body: %+v", got)
 	}
-	servers, err := ag.SetMCPServers(ctx, []RemoteMCPServer{{Name: "crm", URL: "https://crm.test/mcp", Headers: map[string]string{"Authorization": "Bearer {{secret:CRM}}"}}})
+	servers, err := pc.SetMCPServers(ctx, []RemoteMCPServer{{Name: "crm", URL: "https://crm.test/mcp", Headers: map[string]string{"Authorization": "Bearer {{secret:CRM}}"}}})
 	if err != nil || servers[0].Status != "Ready" {
 		t.Fatalf("mcp: %v %+v", err, servers)
 	}

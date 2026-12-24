@@ -16,7 +16,7 @@ from ._errors import APIConnectionError, NotAvailableError, ShoalError, error_fo
 __all__ = ["Shoal", "Computer", "Secret", "McpServer"]
 
 DEFAULT_BASE_URL = "https://dev.useshoal.com/api/v1"
-VERSION = "0.3.5"
+VERSION = "0.3.6"
 
 
 _UNSET: Any = object()
@@ -107,6 +107,21 @@ class Secrets:
         await self._t.request("DELETE", f"{self._base}/{quote(name, safe='')}")
 
 
+class McpServers:
+    """A computer's remote MCP servers: list() them, each with its last check, or set() the whole list."""
+
+    def __init__(self, t: _Transport, path: str):
+        self._t = t
+        self._path = path
+
+    async def list(self) -> list[dict[str, Any]]:
+        return (await self._t.request("GET", self._path))["servers"]
+
+    async def set(self, servers: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Replace the whole list. Shoal checks each server before answering."""
+        return (await self._t.request("PUT", self._path, json={"servers": list(servers)}))["servers"]
+
+
 @dataclass
 class Computer:
     """One agent's computer. Get it with `await shoal.computer(agent_id)`."""
@@ -143,8 +158,16 @@ class Computer:
 
     @property
     def agent(self) -> Agent:
-        """The agent Shoal runs on this computer: its settings, MCP servers, skills and runs."""
+        """The agent Shoal runs on this computer: its settings, skills and runs."""
         return Agent(self._t, self._path)
+
+    @property
+    def mcp_servers(self) -> "McpServers":
+        """
+        Remote MCP servers this computer can call. Code mode reaches them with mcp.tools() and mcp.call(), whichever
+        agent is connected, and Shoal's agent calls them too. Header values may use {{secret:NAME}}.
+        """
+        return McpServers(self._t, f"{self._path}/mcp-servers")
 
     def stream(self, *, types: list[str] | None = None, after: str | None = None, on_connect: Any = None) -> EventStream:
         """This computer's events as they happen: see Shoal.stream."""

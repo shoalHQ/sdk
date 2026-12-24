@@ -53,10 +53,25 @@ class Computer
         return '/computers/' . rawurlencode((string) ($this->data['agent_id'] ?? ''));
     }
 
-    /** The agent Shoal runs on this computer: its settings, MCP servers, skills and runs. */
+    /** The agent Shoal runs on this computer: its settings, skills and runs. */
     public function agent(): Agent
     {
         return new Agent($this->t, $this->path());
+    }
+
+    /**
+     * This computer's remote MCP servers, each with its last check. Code mode reaches them with mcp.tools() and
+     * mcp.call(), whichever agent is connected, and Shoal's agent calls them too.
+     */
+    public function mcpServers(): array
+    {
+        return $this->t->request('GET', $this->path() . '/mcp-servers')['servers'] ?? [];
+    }
+
+    /** Replaces them: each ['name', 'url', 'headers', 'tools']. Header values may use {{secret:NAME}}. */
+    public function setMcpServers(array $servers): array
+    {
+        return $this->t->request('PUT', $this->path() . '/mcp-servers', ['servers' => $servers])['servers'] ?? [];
     }
 
     /** This computer's events as they happen: see Shoal::stream(). */

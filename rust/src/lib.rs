@@ -235,9 +235,23 @@ impl Computer {
         Secrets { t: self.t.clone(), base: format!("{}/secrets", self.path()) }
     }
 
-    /// The agent Shoal runs on this computer: its settings, MCP servers, skills and runs.
+    /// The agent Shoal runs on this computer: its settings, skills and runs.
     pub fn agent(&self) -> Agent {
         Agent::new(self.t.clone(), self.path())
+    }
+
+    /// This computer's remote MCP servers, each with its last check. Code mode reaches them with `mcp.tools()` and
+    /// `mcp.call()`, whichever agent is connected, and Shoal's agent calls them too.
+    pub async fn mcp_servers(&self) -> Result<Vec<Value>> {
+        let v: Value = self.t.request(Method::GET, &format!("{}/mcp-servers", self.path()), None, &[], None).await?;
+        Ok(v.get("servers").and_then(Value::as_array).cloned().unwrap_or_default())
+    }
+
+    /// Replaces them: each `{ name, url, headers, tools }`. Header values may use `{{secret:NAME}}`.
+    pub async fn set_mcp_servers(&self, servers: Value) -> Result<Vec<Value>> {
+        let body = json!({ "servers": servers });
+        let v: Value = self.t.request(Method::PUT, &format!("{}/mcp-servers", self.path()), Some(&body), &[], None).await?;
+        Ok(v.get("servers").and_then(Value::as_array).cloned().unwrap_or_default())
     }
 
     /// This computer's events as they happen.

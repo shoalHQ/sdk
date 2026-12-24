@@ -75,7 +75,7 @@ $states = ['running', 'approval', 'waiting'];
 $t = new StubTransport([
     'POST /computers' => [200, $pc],
     'PUT /computers/a1/agent' => [200, ['enabled' => true]],
-    'PUT /computers/a1/agent/mcp' => [200, ['servers' => [['name' => 'crm', 'status' => 'Ready']]]],
+    'PUT /computers/a1/mcp-servers' => [200, ['servers' => [['name' => 'crm', 'status' => 'Ready']]]],
     'PUT /computers/a1/agent/skills' => fn($call) => [200, $call['body']],
     'POST /computers/a1/runs' => [201, ['id' => 'r1', 'state' => 'queued']],
     'GET /computers/a1/runs/r1' => function () use (&$states) {
@@ -91,10 +91,11 @@ $t = new StubTransport([
         'next' => 1,
     ]],
 ]);
-$agent = (new Shoal(transport: $t))->computer('a1')->agent();
+$computer = (new Shoal(transport: $t))->computer('a1');
+$agent = $computer->agent();
 $agent->configure(['provider' => 'openai', 'model' => 'm', 'wake_on' => ['mail']]);
 check($t->calls[1]['body']['provider'] === 'openai', 'configure body');
-$servers = $agent->setMcpServers([['name' => 'crm', 'url' => 'https://crm.test/mcp', 'headers' => ['Authorization' => 'Bearer {{secret:CRM}}']]]);
+$servers = $computer->setMcpServers([['name' => 'crm', 'url' => 'https://crm.test/mcp', 'headers' => ['Authorization' => 'Bearer {{secret:CRM}}']]]);
 check($servers[0]['status'] === 'Ready', 'mcp status');
 check($t->calls[2]['body']['servers'][0]['headers']['Authorization'] === 'Bearer {{secret:CRM}}', 'secret template sent as written');
 check($agent->setSkills([['name' => 'style', 'content' => 'Be brief', 'always' => true]])[0]['name'] === 'style', 'skills');

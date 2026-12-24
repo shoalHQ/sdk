@@ -20,8 +20,8 @@ Let Shoal run the agent on the computer, with your model key:
 ```ruby
 agent = pc.agent
 agent.configure(provider: "openai", model: "gpt-5", wake_on: ["mail"])
-agent.set_mcp_servers([{ name: "crm", url: "https://crm.example.com/mcp",
-                         headers: { "Authorization" => "Bearer {{secret:CRM_KEY}}" } }])
+pc.set_mcp_servers([{ name: "crm", url: "https://crm.example.com/mcp",
+                      headers: { "Authorization" => "Bearer {{secret:CRM_KEY}}" } }])
 agent.set_skills([{ name: "reply-style", content: "Sign replies as Acme Support.", always: true }])
 
 run = agent.run("File the receipts that arrived today")

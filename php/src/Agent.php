@@ -51,13 +51,13 @@ class Agent
         $this->t->request('DELETE', $this->path);
     }
 
-    /** Remote MCP servers the agent and its scripts can call, each with its last check. */
+    /** The computer's remote MCP servers. @deprecated Use Computer::mcpServers(), the same list. */
     public function mcpServers(): array
     {
         return $this->t->request('GET', $this->path . '/mcp')['servers'] ?? [];
     }
 
-    /** Replaces them: each ['name', 'url', 'headers', 'tools']. Header values may use {{secret:NAME}}. */
+    /** @deprecated Use Computer::setMcpServers(), the same list. */
     public function setMcpServers(array $servers): array
     {
         return $this->t->request('PUT', $this->path . '/mcp', ['servers' => $servers])['servers'] ?? [];

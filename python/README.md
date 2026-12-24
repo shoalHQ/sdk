@@ -19,7 +19,7 @@ Let Shoal run the agent on the computer, with your model key:
 
 ```python
 await pc.agent.configure(provider="openai", model="gpt-5", wake_on=["mail"])
-await pc.agent.mcp_servers.set([{"name": "crm", "url": "https://crm.example.com/mcp",
+await pc.mcp_servers.set([{"name": "crm", "url": "https://crm.example.com/mcp",
                                  "headers": {"Authorization": "Bearer {{secret:CRM_KEY}}"}}])
 await pc.agent.skills.set([{"name": "reply-style", "content": "Sign every reply as Acme Support.", "always": True}])
 

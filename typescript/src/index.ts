@@ -7,7 +7,7 @@
  * No dependencies; works wherever fetch and Web Crypto exist (Node 18+, Bun, Deno, Workers).
  */
 
-export const VERSION = "0.3.5";
+export const VERSION = "0.3.6";
 const DEFAULT_BASE_URL = "https://dev.useshoal.com/api/v1";
 
 
@@ -353,8 +353,13 @@ export class Computer implements ComputerData {
   last_run_at!: string | null;
   /** This computer's secrets. Organization-wide ones show up in list() too. */
   readonly secrets: Secrets;
-  /** The agent Shoal runs on this computer: its settings, MCP servers, skills and runs. */
+  /** The agent Shoal runs on this computer: its settings, skills and runs. */
   readonly agent: Agent;
+  /**
+   * Remote MCP servers this computer can call. Code mode reaches them with mcp.tools() and mcp.call(), whichever
+   * agent is connected, and Shoal's agent calls them too. Header values may use {{secret:NAME}}.
+   */
+  readonly mcpServers: McpServers;
 
   constructor(
     private readonly t: Transport,
@@ -364,6 +369,7 @@ export class Computer implements ComputerData {
     this.load(data);
     this.secrets = new Secrets(t, `${this.path}/secrets`);
     this.agent = new Agent(t, this.path);
+    this.mcpServers = new McpServers(t, `${this.path}/mcp-servers`);
   }
 
   private get path() {
@@ -681,6 +687,23 @@ export class Run implements RunData {
   }
 }
 
+/** A computer's remote MCP servers: list() them, each with its last check, or set() the whole list. */
+export class McpServers {
+  constructor(
+    private readonly t: Transport,
+    private readonly path: string,
+  ) {
+    Object.defineProperty(this, "t", { enumerable: false });
+  }
+  async list(): Promise<RemoteMCPServerStatus[]> {
+    return (await this.t.request<{ servers: RemoteMCPServerStatus[] }>("GET", this.path)).servers;
+  }
+  /** Replace the whole list. Shoal checks each server before answering. */
+  async set(servers: RemoteMCPServer[]): Promise<RemoteMCPServerStatus[]> {
+    return (await this.t.request<{ servers: RemoteMCPServerStatus[] }>("PUT", this.path, { body: { servers } })).servers;
+  }
+}
+
 class AgentList<T, R> {
   constructor(
     private readonly agent: Agent,
@@ -710,7 +733,7 @@ class AgentList<T, R> {
 export class Agent {
   /** @internal */ readonly path: string;
   /** @internal */ readonly runsPath: string;
-  /** Remote MCP servers the agent and its scripts can call. Header values may use {{secret:NAME}}. */
+  /** @deprecated The computer's MCP servers: use pc.mcpServers, the same list. */
   readonly mcpServers: AgentList<RemoteMCPServer, RemoteMCPServerStatus>;
   /** Instructions the agent follows for a kind of task. The agent must be on to set them. */
   readonly skills: AgentList<Skill, Skill>;

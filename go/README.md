@@ -20,7 +20,8 @@ Let Shoal run the agent on the computer, with your model key:
 ```go
 agent := pc.Agent()
 _, err = agent.Configure(ctx, shoal.AgentSettings{Provider: "openai", Model: "gpt-5", WakeOn: []string{"mail"}})
-_, err = agent.SetMCPServers(ctx, []shoal.RemoteMCPServer{{
+// MCP servers belong to the computer: code mode and the agent both call them.
+_, err = pc.SetMCPServers(ctx, []shoal.RemoteMCPServer{{
 	Name: "crm", URL: "https://crm.example.com/mcp",
 	Headers: map[string]string{"Authorization": "Bearer {{secret:CRM_KEY}}"},
 }})

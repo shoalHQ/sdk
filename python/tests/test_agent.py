@@ -136,3 +136,15 @@ async def test_messages_and_conversation():
     assert [r["id"] for r in convo["runs"]] == ["r1", "r2"] and convo["messages"][1]["question"]["answer"] == "8:30 pm"
     assert calls[-1][:2] == ("GET", "/api/v1/computers/a1/runs/r2/conversation")
     await shoal.close()
+
+
+async def test_computer_mcp_servers():
+    crm = {"name": "crm", "url": "https://crm.example.com/mcp", "headers": {"Authorization": "Bearer {{secret:CRM_KEY}}"}}
+    shoal, pc, calls = await make({
+        ("PUT", "/computers/a1/mcp-servers"): (200, {"servers": [{**crm, "status": "Ready"}]}),
+        ("GET", "/computers/a1/mcp-servers"): (200, {"servers": [{**crm, "status": "Ready"}]}),
+    })
+    assert (await pc.mcp_servers.set([crm]))[0]["status"] == "Ready"
+    assert calls[-1][:2] == ("PUT", "/api/v1/computers/a1/mcp-servers")
+    assert (await pc.mcp_servers.list())[0]["name"] == "crm"
+    await shoal.close()

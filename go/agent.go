@@ -115,7 +115,9 @@ func (a *Agent) TurnOff(ctx context.Context) error {
 	return a.c.do(ctx, request{method: "DELETE", path: a.path}, nil)
 }
 
-// MCPServers returns the remote MCP servers, each with its last check.
+// MCPServers returns the computer's remote MCP servers.
+//
+// Deprecated: use Computer.MCPServers, the same list.
 func (a *Agent) MCPServers(ctx context.Context) ([]RemoteMCPServer, error) {
 	var out struct {
 		Servers []RemoteMCPServer `json:"servers"`
@@ -123,7 +125,9 @@ func (a *Agent) MCPServers(ctx context.Context) ([]RemoteMCPServer, error) {
 	return out.Servers, a.c.do(ctx, request{method: "GET", path: a.path + "/mcp"}, &out)
 }
 
-// SetMCPServers replaces the remote MCP servers. Shoal checks each before answering.
+// SetMCPServers replaces the computer's remote MCP servers.
+//
+// Deprecated: use Computer.SetMCPServers, the same list.
 func (a *Agent) SetMCPServers(ctx context.Context, servers []RemoteMCPServer) ([]RemoteMCPServer, error) {
 	if servers == nil {
 		servers = []RemoteMCPServer{}

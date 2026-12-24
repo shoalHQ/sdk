@@ -36,8 +36,21 @@ public final class Computer {
     /** This computer's secrets. Organization-wide ones show up in list() too. */
     public Secrets secrets() { return new Secrets(t, path() + "/secrets"); }
 
-    /** The agent Shoal runs on this computer: its settings, MCP servers, skills and runs. */
+    /** The agent Shoal runs on this computer: its settings, skills and runs. */
     public Agent agent() { return new Agent(t, path()); }
+
+    /**
+     * This computer's remote MCP servers, each with its last check. Code mode reaches them with mcp.tools() and
+     * mcp.call(), whichever agent is connected, and Shoal's agent calls them too.
+     */
+    public List<Map<String, Object>> mcpServers() {
+        return new Data(t.request("GET", path() + "/mcp-servers", null, null, null)).list("servers");
+    }
+
+    /** Replaces them: each { name, url, headers, tools }. Header values may use {{secret:NAME}}. */
+    public List<Map<String, Object>> setMcpServers(List<Map<String, Object>> servers) {
+        return new Data(t.request("PUT", path() + "/mcp-servers", Map.of("servers", servers), null, null)).list("servers");
+    }
 
     /** This computer's events as they happen: see {@link Shoal#stream}. */
     public EventStream stream(EventStream.Options options) {

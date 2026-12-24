@@ -170,12 +170,12 @@ module Shoal
       @transport.request("DELETE", path)
     end
 
-    # Remote MCP servers the agent and its scripts can call, each with its last check.
+    # The computer's remote MCP servers. Deprecated: use Computer#mcp_servers, the same list.
     def mcp_servers
       @transport.request("GET", "#{path}/mcp")["servers"]
     end
 
-    # Replace them: [{ name:, url:, headers: {...}, tools: [...] }]. Header values may use {{secret:NAME}}.
+    # Deprecated: use Computer#set_mcp_servers, the same list.
     def set_mcp_servers(servers)
       @transport.request("PUT", "#{path}/mcp", body: { servers: servers })["servers"]
     end

@@ -6,7 +6,7 @@ Give each of your AI agents its own computer. Java 17 or later, no dependencies.
 <dependency>
   <groupId>com.useshoal</groupId>
   <artifactId>shoal</artifactId>
-  <version>0.3.5</version>
+  <version>0.3.6</version>
 </dependency>
 ```
 
@@ -53,7 +53,7 @@ run.messages().forEach(m -> System.out.println(m.get("from") + ": " + m.get("tex
 MCP servers and skills:
 
 ```java
-agent.setMcpServers(List.of(Map.of(
+pc.setMcpServers(List.of(Map.of(   // the computer's: code mode and the agent call them
     "name", "crm",
     "url", "https://crm.example.com/mcp",
     "headers", Map.of("Authorization", "Bearer {{secret:CRM_TOKEN}}"))));

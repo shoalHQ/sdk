@@ -51,7 +51,7 @@ foreach ($run->follow() as $step) {
 MCP servers and skills:
 
 ```php
-$agent->setMcpServers([[
+$pc->setMcpServers([[   // the computer's: code mode and the agent call them
     'name' => 'crm',
     'url' => 'https://crm.example.com/mcp',
     'headers' => ['Authorization' => 'Bearer {{secret:CRM_TOKEN}}'],

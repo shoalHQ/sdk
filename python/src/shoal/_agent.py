@@ -262,7 +262,7 @@ class Agent:
         self._path = f"{computer_path}/agent"
         self._runs = f"{computer_path}/runs"
         self.mcp_servers = _List(self, "mcp", "servers")
-        """Remote MCP servers the agent and its scripts can call. Header values may use {{secret:NAME}}."""
+        """The computer's remote MCP servers: the same list as pc.mcp_servers, which is where to set them now."""
         self.skills = _List(self, "skills", "skills")
         """Instructions the agent follows for a kind of task. The agent must be on to set them."""
 

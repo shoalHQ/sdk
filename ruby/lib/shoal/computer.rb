@@ -43,9 +43,20 @@ module Shoal
       block ? s.each(&block) : s
     end
 
-    # The agent Shoal runs on this computer: its settings, MCP servers, skills and runs.
+    # The agent Shoal runs on this computer: its settings, skills and runs.
     def agent
       Agent.new(@t, path)
+    end
+
+    # This computer's remote MCP servers, each with its last check. Code mode reaches them with mcp.tools() and
+    # mcp.call(), whichever agent is connected, and Shoal's agent calls them too.
+    def mcp_servers
+      @t.request("GET", "#{path}/mcp-servers")["servers"]
+    end
+
+    # Replaces them: each { name, url, headers, tools }. Header values may use {{secret:NAME}}.
+    def set_mcp_servers(servers)
+      @t.request("PUT", "#{path}/mcp-servers", body: { servers: servers })["servers"]
     end
 
     def refresh

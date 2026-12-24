@@ -51,7 +51,7 @@ class ShoalTest < Minitest::Test
     states = %w[running approval waiting]
     c, t = client(
       "PUT /computers/a1/agent" => [200, { "enabled" => true }],
-      "PUT /computers/a1/agent/mcp" => ->(call) { [200, { "servers" => call[:body]["servers"].map { |s| s.merge("status" => "Ready") } }] },
+      "PUT /computers/a1/mcp-servers" => ->(call) { [200, { "servers" => call[:body]["servers"].map { |s| s.merge("status" => "Ready") } }] },
       "PUT /computers/a1/agent/skills" => ->(call) { [200, { "skills" => call[:body]["skills"] }] },
       "POST /computers/a1/runs" => [201, { "id" => "r1", "state" => "queued" }],
       "GET /computers/a1/runs/r1" => lambda { |_|
@@ -66,10 +66,11 @@ class ShoalTest < Minitest::Test
         [200, { "events" => call[:query]["after"] == "0" ? [{ "seq" => 1, "kind" => "assistant", "text" => "hi" }] : [], "next" => 1 }]
       }
     )
-    agent = c.computer("a1").agent
+    pc = c.computer("a1")
+    agent = pc.agent
     agent.configure(provider: "openai", model: "m", wake_on: ["mail"])
     assert_equal({ "provider" => "openai", "model" => "m", "wake_on" => ["mail"] }, t.calls.last[:body])
-    servers = agent.set_mcp_servers([{ name: "crm", url: "https://crm.test/mcp", headers: { "Authorization" => "Bearer {{secret:CRM}}" } }])
+    servers = pc.set_mcp_servers([{ name: "crm", url: "https://crm.test/mcp", headers: { "Authorization" => "Bearer {{secret:CRM}}" } }])
     assert_equal "Ready", servers[0]["status"]
     assert_equal "style", agent.set_skills([{ name: "style", content: "Be brief", always: true }])[0]["name"]
     run = agent.run("What is 6 x 7?")

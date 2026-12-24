@@ -87,7 +87,7 @@ public final class ShoalTest {
             Shoal s = serve(Map.of(
                     "POST /computers", fixed(200, PC),
                     "PUT /computers/a1/agent", fixed(200, Map.of("enabled", true)),
-                    "PUT /computers/a1/agent/mcp", (c, all) -> new Answer(200, Map.of("servers", List.of(Map.of("name", "crm", "status", "Ready")))),
+                    "PUT /computers/a1/mcp-servers", (c, all) -> new Answer(200, Map.of("servers", List.of(Map.of("name", "crm", "status", "Ready")))),
                     "PUT /computers/a1/agent/skills", (c, all) -> new Answer(200, c.body()),
                     "POST /computers/a1/runs", fixed(201, Map.of("id", "r1", "state", "queued")),
                     "GET /computers/a1/runs/r1", (c, all) -> {
@@ -101,10 +101,11 @@ public final class ShoalTest {
                     "GET /computers/a1/runs/r1/events", (c, all) -> new Answer(200, Map.of(
                             "events", c.query().contains("after=0") ? List.of(Map.of("seq", 1, "kind", "assistant", "text", "hi")) : List.of(),
                             "next", 1))), calls);
-            Agent agent = s.computer("a1").agent();
+            Computer pc = s.computer("a1");
+            Agent agent = pc.agent();
             agent.configure(Map.of("provider", "openai", "model", "m", "wake_on", List.of("mail")));
             check("openai".equals(((Map<?, ?>) calls.get(1).body()).get("provider")), "configure body");
-            var servers = agent.setMcpServers(List.of(Map.of("name", "crm", "url", "https://crm.test/mcp",
+            var servers = pc.setMcpServers(List.of(Map.of("name", "crm", "url", "https://crm.test/mcp",
                     "headers", Map.of("Authorization", "Bearer {{secret:CRM}}"))));
             check("Ready".equals(servers.get(0).get("status")), "mcp status");
             Object sentHeader = ((Map<?, ?>) ((Map<?, ?>) ((List<?>) ((Map<?, ?>) calls.get(2).body()).get("servers")).get(0)).get("headers")).get("Authorization");

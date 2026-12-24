@@ -37,16 +37,37 @@ func (pc *Computer) path() string { return "/computers/" + seg(pc.AgentID) }
 func (pc *Computer) Secrets() *Secrets { return &Secrets{c: pc.c, base: pc.path() + "/secrets"} }
 
 // Agent is the agent Shoal runs on this computer: its settings, MCP servers, skills and runs.
+// MCPServers returns this computer's remote MCP servers, each with its last check. Code mode reaches them with
+// mcp.tools() and mcp.call(), whichever agent is connected, and Shoal's agent calls them too.
+func (pc *Computer) MCPServers(ctx context.Context) ([]RemoteMCPServer, error) {
+	var out struct {
+		Servers []RemoteMCPServer `json:"servers"`
+	}
+	return out.Servers, pc.c.do(ctx, request{method: "GET", path: pc.path() + "/mcp-servers"}, &out)
+}
+
+// SetMCPServers replaces this computer's remote MCP servers. Header values may use {{secret:NAME}}. Shoal checks each
+// before answering.
+func (pc *Computer) SetMCPServers(ctx context.Context, servers []RemoteMCPServer) ([]RemoteMCPServer, error) {
+	if servers == nil {
+		servers = []RemoteMCPServer{}
+	}
+	var out struct {
+		Servers []RemoteMCPServer `json:"servers"`
+	}
+	return out.Servers, pc.c.do(ctx, request{method: "PUT", path: pc.path() + "/mcp-servers", body: map[string]any{"servers": servers}}, &out)
+}
+
 func (pc *Computer) Agent() *Agent {
 	return &Agent{c: pc.c, path: pc.path() + "/agent", runs: pc.path() + "/runs"}
 }
 
 // ComputerOptions apply when a computer is created; later calls return it unchanged.
 type ComputerOptions struct {
-	Blueprint    string         `json:"blueprint,omitempty"`
-	Labels       []string       `json:"labels,omitempty"`
-	Internet     *bool          `json:"internet,omitempty"`
-	Metadata     map[string]any `json:"metadata,omitempty"`
+	Blueprint string         `json:"blueprint,omitempty"`
+	Labels    []string       `json:"labels,omitempty"`
+	Internet  *bool          `json:"internet,omitempty"`
+	Metadata  map[string]any `json:"metadata,omitempty"`
 }
 
 // Computer returns the computer for this agent id. The first call creates it with opts; every later call returns
@@ -112,8 +133,8 @@ func (pc *Computer) Refresh(ctx context.Context) error {
 
 // ComputerChanges are the settings Update can change.
 type ComputerChanges struct {
-	Internet     *bool          `json:"internet,omitempty"`
-	Metadata     map[string]any `json:"metadata,omitempty"`
+	Internet *bool          `json:"internet,omitempty"`
+	Metadata map[string]any `json:"metadata,omitempty"`
 }
 
 // Update changes the computer's settings.
@@ -209,12 +230,12 @@ func (b *Blueprints) Get(ctx context.Context, slug string) (Blueprint, error) {
 
 // BlueprintSpec creates or updates a blueprint. A changed init script queues a new image build.
 type BlueprintSpec struct {
-	InitScript   string   `json:"init_script,omitempty"`
-	Description  string   `json:"description,omitempty"`
-	Tools        []string `json:"tools,omitempty"`
-	Internet     *bool    `json:"internet,omitempty"`
-	SecretNames  []string `json:"secret_names,omitempty"`
-	Note         string   `json:"note,omitempty"`
+	InitScript  string   `json:"init_script,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Tools       []string `json:"tools,omitempty"`
+	Internet    *bool    `json:"internet,omitempty"`
+	SecretNames []string `json:"secret_names,omitempty"`
+	Note        string   `json:"note,omitempty"`
 }
 
 // Put creates or updates a blueprint.

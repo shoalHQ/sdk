@@ -51,12 +51,14 @@ public final class Agent {
         t.request("DELETE", path, null, null, null);
     }
 
-    /** Remote MCP servers the agent and its scripts can call, each with its last check. */
+    /** The computer's remote MCP servers. @deprecated Use {@link Computer#mcpServers()}, the same list. */
+    @Deprecated
     public List<Map<String, Object>> mcpServers() {
         return new Data(t.request("GET", path + "/mcp", null, null, null)).list("servers");
     }
 
-    /** Replaces them: each { name, url, headers, tools }. Header values may use {{secret:NAME}}. */
+    /** @deprecated Use {@link Computer#setMcpServers(List)}, the same list. */
+    @Deprecated
     public List<Map<String, Object>> setMcpServers(List<Map<String, Object>> servers) {
         return new Data(t.request("PUT", path + "/mcp", Map.of("servers", servers), null, null)).list("servers");
     }

@@ -59,7 +59,7 @@ async fn computers_agent_runs() {
         Arc::new(move |m, path, _b| match (m, path) {
             ("POST", "/computers") => (201, json!({ "id": "cmp_1", "agent_id": "a1", "status": "idle" })),
             ("GET", "/computers/missing") => (404, json!({ "error": { "code": "not_found", "message": "nope" } })),
-            ("PUT", "/computers/a1/agent/mcp") => (200, json!({ "servers": [{ "name": "crm", "status": "Ready" }] })),
+            ("PUT", "/computers/a1/mcp-servers") => (200, json!({ "servers": [{ "name": "crm", "status": "Ready" }] })),
             ("POST", "/computers/a1/runs") => (201, json!({ "id": "r1", "state": "queued" })),
             ("GET", "/computers/a1/runs/r1") => {
                 let mut n = p.lock().unwrap();
@@ -94,10 +94,11 @@ async fn computers_agent_runs() {
     assert_eq!(s.get_computer("missing").await.err().unwrap().kind, ErrorKind::NotFound);
     assert_eq!(pc.mcp().err().unwrap().kind, ErrorKind::NotAvailable);
 
-    let agent = pc.agent();
-    let servers = agent.set_mcp_servers(json!([{ "name": "crm", "url": "https://crm.test/mcp", "headers": { "Authorization": "Bearer {{secret:CRM}}" } }])).await.unwrap();
+    let servers = pc.set_mcp_servers(json!([{ "name": "crm", "url": "https://crm.test/mcp", "headers": { "Authorization": "Bearer {{secret:CRM}}" } }])).await.unwrap();
     assert_eq!(servers[0]["status"], "Ready");
     assert_eq!(calls.lock().unwrap().last().unwrap().2["servers"][0]["headers"]["Authorization"], "Bearer {{secret:CRM}}");
+
+    let agent = pc.agent();
 
     let mut run = agent.run("What is 6 x 7?").await.unwrap();
     run.wait(Duration::from_secs(5), Duration::from_millis(1)).await.unwrap();

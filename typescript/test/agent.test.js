@@ -125,3 +125,15 @@ test("a run as a conversation", async () => {
   assert.equal(convo.messages[1].question.answer, "8:30 pm");
   assert.equal(calls.at(-1).path, "/api/v1/computers/a1/runs/r2/conversation");
 });
+
+test("a computer's MCP servers", async () => {
+  const crm = { name: "crm", url: "https://crm.example.com/mcp", headers: { Authorization: "Bearer {{secret:CRM_KEY}}" } };
+  const { pc, calls } = await make({
+    "PUT /computers/a1/mcp-servers": [200, { servers: [{ ...crm, status: "Ready" }] }],
+    "GET /computers/a1/mcp-servers": [200, { servers: [{ ...crm, status: "Ready" }] }],
+  });
+  assert.equal((await pc.mcpServers.set([crm]))[0].status, "Ready");
+  assert.equal(calls.at(-1).method, "PUT");
+  assert.equal(calls.at(-1).path, "/api/v1/computers/a1/mcp-servers");
+  assert.equal((await pc.mcpServers.list())[0].name, "crm");
+});
