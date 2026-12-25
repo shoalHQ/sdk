@@ -62,6 +62,16 @@ $pc->setMcpServers([[   // the computer's: code mode and the agent call them
 $agent->setSkills([['name' => 'reply-style', 'content' => 'Answer in two lines.', 'always' => true]]);
 ```
 
+## The reply as it is written
+
+Follow a run live: each step, and between them the reply as the model writes it. It ends when the run stops or waits for a person.
+
+```php
+foreach ($run->stream() as $e) {
+    if ($e['type'] === 'text' && $e['thread'] === 'main') echo $e['text'];
+}
+```
+
 ## Live events
 
 One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.

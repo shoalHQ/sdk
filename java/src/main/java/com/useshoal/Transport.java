@@ -86,6 +86,69 @@ class Transport {
         }
     }
 
+    /**
+     * A server-sent event stream: calls {@code onFrame} with each frame's event and data, comments skipped. Return
+     * true from it to close the stream early.
+     */
+    void sse(String path, long after, java.util.function.BiPredicate<String, String> onFrame) {
+        HttpRequest req = HttpRequest.newBuilder(URI.create(base + path + "?after=" + after))
+                .header("Authorization", "Bearer " + apiKey)
+                .header("User-Agent", "shoal-java/" + Shoal.VERSION)
+                .header("Accept", "text/event-stream")
+                .header("Last-Event-ID", String.valueOf(after))
+                .GET()
+                .build(); // no request timeout: a stream lasts as long as the run, and the server sends a comment every 15 s
+        HttpResponse<java.util.stream.Stream<String>> res;
+        try {
+            res = http.send(req, HttpResponse.BodyHandlers.ofLines());
+        } catch (IOException e) {
+            throw new ShoalException.Connection("Couldn't reach Shoal: " + e.getMessage());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ShoalException.Connection("Interrupted");
+        }
+        try (java.util.stream.Stream<String> lines = res.body()) {
+            if (res.statusCode() >= 400) {
+                String text = String.join("\n", (Iterable<String>) lines::iterator);
+                Object parsed;
+                try {
+                    parsed = Json.parse(text);
+                } catch (IllegalArgumentException e) {
+                    parsed = text;
+                }
+                throw ShoalException.of(res.statusCode(), parsed);
+            }
+            String event = "message";
+            StringBuilder data = null;
+            java.util.Iterator<String> it = lines.iterator();
+            while (true) {
+                boolean more;
+                try {
+                    more = it.hasNext();
+                } catch (java.io.UncheckedIOException e) {
+                    throw new ShoalException.Connection("The stream from Shoal broke: " + e.getMessage());
+                }
+                String line = more ? it.next() : "";
+                if (line.isEmpty()) {
+                    if (data != null || !"message".equals(event)) {
+                        if (onFrame.test(event, data == null ? "" : data.toString())) return;
+                    }
+                    event = "message";
+                    data = null;
+                    if (!more) return;
+                    continue;
+                }
+                if (line.startsWith(":")) continue;
+                int at = line.indexOf(':');
+                String name = at < 0 ? line : line.substring(0, at);
+                String value = at < 0 ? "" : line.substring(at + 1);
+                if (value.startsWith(" ")) value = value.substring(1);
+                if ("event".equals(name)) event = value;
+                else if ("data".equals(name)) data = data == null ? new StringBuilder(value) : data.append('\n').append(value);
+            }
+        }
+    }
+
     private static String queryString(Map<String, Object> q) {
         if (q == null || q.isEmpty()) return "";
         StringJoiner j = new StringJoiner("&", "?", "");

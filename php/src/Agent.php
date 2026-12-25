@@ -212,6 +212,45 @@ class Run
     }
 
     /**
+     * The run live: each step as it happens and, between them, the reply as the model writes it. Yields arrays:
+     * ['type' => 'text', 'thread', 'text'] or ['type' => 'step', 'thread', 'step']; the main agent's thread is
+     * 'main'. Text pieces aren't stored: the whole reply still arrives as an 'assistant' step. Ends when the run
+     * stops or waits for a person (an approval or a question), with the run refreshed.
+     *
+     * @return \Generator<int, array<string, mixed>>
+     */
+    public function stream(int $after = 0): \Generator
+    {
+        while (true) {
+            $waits = false;
+            foreach ($this->agent->t->sse($this->path() . '/events', $after) as [$event, $data]) {
+                if ($event === 'delta') {
+                    $d = json_decode($data, true) ?: [];
+                    yield ['type' => 'text', 'thread' => $d['thread'] ?? 'main', 'text' => (string) ($d['text'] ?? '')];
+                } elseif ($event === 'event') {
+                    $step = json_decode($data, true) ?: [];
+                    $after = $step['seq'] ?? $after;
+                    yield ['type' => 'step', 'thread' => $step['thread'] ?? 'main', 'step' => $step];
+                    // A step that waits for a person: the run waits too, and the stream would idle until they answer.
+                    if (in_array($step['kind'] ?? '', ['approval', 'question'], true) && empty($step['decision']) && empty($step['answer'])) {
+                        $waits = true;
+                        break;
+                    }
+                } elseif ($event === 'end') {
+                    $after = (json_decode($data ?: '{}', true) ?: [])['next'] ?? $after;
+                }
+            }
+            $this->refresh();
+            if ($this->finished() || $this->state === 'approval' || $this->state === 'question') {
+                return;
+            }
+            if (!$waits) {
+                usleep(500_000);
+            }
+        }
+    }
+
+    /**
      * This run as a conversation, oldest first: what a person should see. Each message has id, run, seq, at, from
      * ('person', 'agent' or 'shoal'), type ('message', 'question', 'approval' or 'status') and text; a question or
      * approval also says how it ended. Notes to the agent, its helpers and its tool calls are left out.

@@ -115,6 +115,55 @@ impl Transport {
     }
 }
 
+impl Transport {
+    /// Opens a server-sent event stream. The answer's body is read by the caller, chunk by chunk.
+    pub(crate) async fn sse(&self, path: &str, after: u64) -> Result<reqwest::Response> {
+        let res = self
+            .0
+            .http
+            .get(format!("{}{}", self.0.base, path))
+            .query(&[("after", after.to_string())])
+            .bearer_auth(&self.0.api_key)
+            .header("User-Agent", format!("shoal-rust/{VERSION}"))
+            .header("Accept", "text/event-stream")
+            .header("Last-Event-ID", after.to_string())
+            // The client's timeout covers the whole answer; the server ends a stream within ten minutes.
+            .timeout(Duration::from_secs(15 * 60))
+            .send()
+            .await
+            .map_err(|e| Error::new(ErrorKind::Connection, format!("Couldn't reach Shoal: {e}")))?;
+        let status = res.status().as_u16();
+        if status >= 400 {
+            let text = res.text().await.unwrap_or_default();
+            return Err(Error::from_response(status, serde_json::from_str(&text).ok()));
+        }
+        Ok(res)
+    }
+}
+
+/// One frame's event and data, or None for a frame of comments only.
+pub(crate) fn sse_frame(raw: &str) -> Option<(String, String)> {
+    let mut event = "message".to_string();
+    let mut data: Vec<&str> = Vec::new();
+    for line in raw.split('\n') {
+        if line.is_empty() || line.starts_with(':') {
+            continue;
+        }
+        let (name, value) = line.split_once(':').unwrap_or((line, ""));
+        let value = value.strip_prefix(' ').unwrap_or(value);
+        match name {
+            "event" => event = value.to_string(),
+            "data" => data.push(value),
+            _ => {}
+        }
+    }
+    if data.is_empty() && event == "message" {
+        None
+    } else {
+        Some((event, data.join("\n")))
+    }
+}
+
 async fn pause(attempt: u32) {
     let ms = (500u64 << attempt.min(4)).min(8000) as f64 * (0.5 + rand::random::<f64>() / 2.0);
     tokio::time::sleep(Duration::from_millis(ms as u64)).await;

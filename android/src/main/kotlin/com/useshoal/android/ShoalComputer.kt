@@ -80,13 +80,16 @@ class ShoalComputer(
     /** The computer's fields (without its long-lived keys). */
     suspend fun get(): JSONObject = call("GET", path, null)
 
-    private suspend fun current(force: Boolean = false): ComputerSession = lock.withLock {
+    internal suspend fun current(force: Boolean = false): ComputerSession = lock.withLock {
         val s = session
         if (!force && s != null && Instant.now().plusSeconds(60).isBefore(s.expiresAt)) return s
         getSession.session().also { session = it }
     }
 
     /** [bytes], when given, is sent as the body in place of JSON: an upload. */
+    internal fun baseUrlForStream() = baseUrl
+    internal fun streamClient() = client
+
     internal suspend fun call(method: String, p: String, body: JSONObject?, query: String = "", bytes: ByteArray? = null): JSONObject {
         var renewed = false
         while (true) {
@@ -178,6 +181,40 @@ class ShoalComputer(
         private val runPath get() = "$path/runs/${enc(id)}"
 
         suspend fun refresh(): Run = apply { data = call("GET", runPath, null) }
+
+        /**
+         * The run live: each step as it happens and, between them, the reply as the model writes it. Text pieces
+         * aren't stored: the whole reply still arrives as an "assistant" step. Ends when the run stops or waits for a
+         * person (an approval or a question), with this run refreshed.
+         */
+        fun stream(after: Long = 0): Flow<StreamEvent> = kotlinx.coroutines.flow.flow {
+            var cursor = after
+            while (true) {
+                var waits = false
+                sse("$runPath/events", cursor) { event, data ->
+                    val v = runCatching { JSONObject(data.ifEmpty { "{}" }) }.getOrDefault(JSONObject())
+                    val thread = v.optString("thread").ifEmpty { "main" }
+                    when (event) {
+                        "delta" -> emit(StreamEvent.Text(thread, v.optString("text")))
+                        "event" -> {
+                            if (v.has("seq")) cursor = v.optLong("seq", cursor)
+                            emit(StreamEvent.Step(thread, v))
+                            // A step that waits for a person: the run waits too, and the stream would idle until they answer.
+                            val kind = v.optString("kind")
+                            if ((kind == "approval" || kind == "question") && v.isNull("decision") && v.isNull("answer")) {
+                                waits = true
+                                return@sse true
+                            }
+                        }
+                        "end" -> if (v.has("next")) cursor = v.optLong("next", cursor)
+                    }
+                    false
+                }
+                refresh()
+                if (finished || state == "approval" || state == "question") return@flow
+                if (!waits) delay(500)
+            }
+        }
 
         /** Waits until the run stops, or stops for a person (an approval or a question). Throws if it failed or was cancelled. */
         suspend fun waitFor(timeoutMs: Long = 600_000, pollMs: Long = 2_000): Run {

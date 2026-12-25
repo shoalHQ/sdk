@@ -98,7 +98,7 @@ public final class ShoalComputer: @unchecked Sendable {
         try await call("GET", path)
     }
 
-    private func sessionNow(force: Bool = false) async throws -> ComputerSession {
+    func sessionNow(force: Bool = false) async throws -> ComputerSession {
         let task: Task<ComputerSession, Error> = lock.lock2 {
             if !force, let s = current, s.expiresAt.timeIntervalSinceNow > 60 {
                 return Task<ComputerSession, Error> { s }

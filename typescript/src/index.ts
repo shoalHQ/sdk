@@ -182,6 +182,75 @@ class Transport {
       return body as T;
     }
   }
+
+  /** A server-sent event stream: one {event, data} per frame, comments skipped. Ends when the server closes it. */
+  async *sse(path: string, after: number, signal?: AbortSignal): AsyncGenerator<{ event: string; data: string }> {
+    let res: Response;
+    try {
+      res = await this.fetcher(`${this.base}${path}?after=${after}`, {
+        method: "GET",
+        headers: {
+          authorization: `Bearer ${this.apiKey}`,
+          "user-agent": `shoal-typescript/${VERSION}`,
+          accept: "text/event-stream",
+          "last-event-id": String(after),
+        },
+        signal,
+      });
+    } catch (e) {
+      throw new APIConnectionError(`Couldn't reach Shoal: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    if (res.status < 400 && !res.body) {
+      // React Native's built-in fetch can't read an answer as it arrives; Expo's can (fetch from "expo/fetch").
+      throw new ShoalError("This fetch can't read a stream as it arrives. Pass one that can as the fetch option, such as fetch from expo/fetch.", res.status, "no_streaming");
+    }
+    if (res.status >= 400 || !res.body) {
+      const text = await res.text();
+      let body: unknown = text;
+      try {
+        body = JSON.parse(text);
+      } catch {}
+      throw errorFor(res.status, body);
+    }
+    yield* sseFrames(res.body);
+  }
+}
+
+/** The frames of a server-sent event stream, whole even when split across chunks or written with CRLF. */
+export async function* sseFrames(body: ReadableStream<Uint8Array>): AsyncGenerator<{ event: string; data: string }> {
+  const reader = body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  const frame = (raw: string) => {
+    let event = "message";
+    const data: string[] = [];
+    for (const line of raw.split("\n")) {
+      if (!line || line.startsWith(":")) continue;
+      const at = line.indexOf(":");
+      const name = at < 0 ? line : line.slice(0, at);
+      const value = at < 0 ? "" : line.slice(at + 1).replace(/^ /, "");
+      if (name === "event") event = value;
+      else if (name === "data") data.push(value);
+    }
+    return data.length || event !== "message" ? { event, data: data.join("\n") } : null;
+  };
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true }).replace(/\r\n?/g, "\n");
+      let at: number;
+      while ((at = buf.indexOf("\n\n")) >= 0) {
+        const f = frame(buf.slice(0, at));
+        buf = buf.slice(at + 2);
+        if (f) yield f;
+      }
+    }
+    const f = frame((buf + dec.decode()).replace(/\r\n?/g, "\n"));
+    if (f) yield f;
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
 }
 
 /* ───────── Types ───────── */
@@ -537,6 +606,12 @@ export type RunData = {
 export type RunEvent = { seq: number; at: number; kind: string; text?: string; name?: string; args?: unknown; [k: string]: unknown };
 
 /**
+ * One piece of a live run (Run.stream()). "text": a piece of the reply as the model writes it. "step": a whole step,
+ * as events() gives it. The main agent's thread is "main"; a helper's is its id.
+ */
+export type StreamEvent = { type: "text"; thread: string; text: string } | { type: "step"; thread: string; step: RunEvent };
+
+/**
  * A run as a person should see it: their messages, the agent's replies, its questions and approvals with how they
  * ended, and a status line where it was woken or stopped. Notes to the agent, its helpers and its tool calls are left out.
  */
@@ -642,6 +717,38 @@ export class Run implements RunData {
         await this.refresh();
         if (this.finished) return;
       }
+    }
+  }
+  /**
+   * The run live: each step as it happens and, between them, the reply as the model writes it ("text").
+   * Text pieces aren't stored: the whole reply still arrives as an "assistant" step. Ends when the run stops or waits
+   * for a person (an approval or a question); the run is refreshed, so read its state afterwards.
+   */
+  async *stream(opts: { after?: number; signal?: AbortSignal } = {}): AsyncGenerator<StreamEvent> {
+    let after = opts.after ?? 0;
+    for (;;) {
+      let waits = false;
+      for await (const f of this.t.sse(`${this.path}/events`, after, opts.signal)) {
+        if (f.event === "delta") {
+          const d = JSON.parse(f.data) as { thread?: string; text?: string };
+          yield { type: "text", thread: d.thread || "main", text: d.text ?? "" };
+        } else if (f.event === "event") {
+          const step = JSON.parse(f.data) as RunEvent;
+          after = typeof step.seq === "number" ? step.seq : after;
+          yield { type: "step", thread: (step.thread as string) || "main", step };
+          // A step that waits for a person: the run waits too, and the stream would idle until they answer.
+          if ((step.kind === "approval" || step.kind === "question") && !step.decision && !step.answer) {
+            waits = true;
+            break;
+          }
+        } else if (f.event === "end") {
+          const e = JSON.parse(f.data || "{}") as { next?: number };
+          after = e.next ?? after;
+        }
+      }
+      await this.refresh();
+      if (this.finished || this.state === "approval" || this.state === "question") return;
+      if (!waits) await sleep(500);
     }
   }
   /** This run as a conversation, oldest first: what a person should see. */
@@ -1099,6 +1206,22 @@ class SessionTransport extends Transport {
       }
     })();
     await this.pending;
+  }
+
+  override async *sse(path: string, after: number, signal?: AbortSignal): AsyncGenerator<{ event: string; data: string }> {
+    await this.renew();
+    let first = true;
+    try {
+      for await (const f of super.sse(path, after, signal)) {
+        first = false;
+        yield f;
+      }
+    } catch (e) {
+      // A session ends early when the computer's key is rotated: get a new one and try once more.
+      if (!first || !(e instanceof AuthenticationError)) throw e;
+      await this.renew(true);
+      yield* super.sse(path, after, signal);
+    }
   }
 
   override async request<T>(method: string, path: string, opts: Parameters<Transport["request"]>[2] = {}): Promise<T> {

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import json as _json
 import os
 import random
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Literal
+from typing import Any, AsyncGenerator, AsyncIterator, Literal
 from urllib.parse import quote
 
 import httpx
@@ -67,6 +68,40 @@ class _Transport:
                 raise error_for(res.status_code, body)
             return body
         raise ShoalError("unreachable")  # pragma: no cover
+
+    async def sse(self, path: str, *, after: int = 0) -> AsyncGenerator[tuple[str, str], None]:
+        """A server-sent event stream: (event, data) for each frame. Comments are skipped."""
+        headers = {"authorization": f"Bearer {self.api_key}", "user-agent": f"shoal-python/{VERSION}",
+                   "accept": "text/event-stream", "last-event-id": str(after)}
+        try:
+            async with self.http.stream("GET", self.base_url + path, params={"after": after}, headers=headers,
+                                        timeout=httpx.Timeout(30.0, read=None)) as res:
+                if res.status_code >= 400:
+                    raw = await res.aread()
+                    try:
+                        body: Any = _json.loads(raw)
+                    except ValueError:
+                        body = raw.decode(errors="replace")
+                    raise error_for(res.status_code, body)
+                event, data = "message", []
+                async for line in res.aiter_lines():
+                    if line == "":
+                        if data or event != "message":
+                            yield event, "\n".join(data)
+                        event, data = "message", []
+                    elif line.startswith(":"):
+                        continue
+                    else:
+                        name, _, value = line.partition(":")
+                        value = value[1:] if value.startswith(" ") else value
+                        if name == "event":
+                            event = value
+                        elif name == "data":
+                            data.append(value)
+                if data:
+                    yield event, "\n".join(data)
+        except httpx.HTTPError as e:
+            raise APIConnectionError(f"Couldn't reach Shoal: {e}") from e
 
     async def close(self) -> None:
         if self._own:

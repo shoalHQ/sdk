@@ -50,6 +50,68 @@ module Shoal
       end
     end
 
+    # A server-sent event stream: yields (event, data) for each frame, comments skipped. Return :stop from the
+    # block to close it early.
+    def sse(path, after: 0)
+      uri = URI("#{@base}#{path}")
+      uri.query = URI.encode_www_form(after: after)
+      http = Net::HTTP.new(uri.host, uri.port)
+      http.use_ssl = uri.scheme == "https"
+      http.open_timeout = @timeout
+      http.read_timeout = nil # a stream lasts as long as the run; the server sends a comment every 15 s
+      req = Net::HTTP::Get.new(uri.request_uri)
+      req["Authorization"] = "Bearer #{@api_key}"
+      req["User-Agent"] = "shoal-ruby/#{VERSION}"
+      req["Accept"] = "text/event-stream"
+      req["Last-Event-ID"] = after.to_s
+      catch(:sse_stop) do
+        http.request(req) do |res|
+          status = res.code.to_i
+          if status >= 400
+            body = res.read_body.to_s
+            parsed = begin
+              JSON.parse(body)
+            rescue JSON::ParserError
+              body
+            end
+            raise Shoal.error_for(status, parsed)
+          end
+          buf = +""
+          res.read_body do |chunk|
+            buf << chunk.gsub(/\r\n?/, "\n")
+            while (at = buf.index("\n\n"))
+              frame = buf.slice!(0, at + 2)
+              event, data = Transport.frame(frame)
+              throw :sse_stop if event && yield(event, data) == :stop
+            end
+          end
+          event, data = Transport.frame(buf)
+          yield(event, data) if event
+        end
+      end
+    rescue Timeout::Error, SystemCallError, IOError, OpenSSL::SSL::SSLError, SocketError => e
+      raise ConnectionError.new("Couldn't reach Shoal: #{e.message}")
+    end
+
+    # One frame's event and data, or nil for a frame of comments only.
+    def self.frame(raw)
+      event = "message"
+      data = []
+      raw.split("\n").each do |line|
+        next if line.empty? || line.start_with?(":")
+
+        name, value = line.split(":", 2)
+        value = value.to_s.sub(/\A /, "")
+        case name
+        when "event" then event = value
+        when "data" then data << value
+        end
+      end
+      return nil if data.empty? && event == "message"
+
+      [event, data.join("\n")]
+    end
+
     private
 
     def send_once(method, uri, body, bytes = nil)

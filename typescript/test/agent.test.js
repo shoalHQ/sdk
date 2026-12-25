@@ -151,3 +151,85 @@ test("files go up and down, and runs and messages carry them", async () => {
   await run.message("", { files: ["uploads/b.png"] });
   assert.deepEqual(calls.at(-1).body, { input: "", files: ["uploads/b.png"] });
 });
+
+const sseBody = (frames) =>
+  new ReadableStream({
+    start(c) {
+      const enc = new TextEncoder();
+      // Split mid-frame, to check frames are joined across chunks.
+      const all = frames.join("");
+      c.enqueue(enc.encode(all.slice(0, 17)));
+      c.enqueue(enc.encode(all.slice(17)));
+      c.close();
+    },
+  });
+
+test("stream gives the reply as it is written, and the steps", async () => {
+  const seen = [];
+  const fetch = async (url, init) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/events")) {
+      seen.push([init.headers.accept, init.headers["last-event-id"], u.searchParams.get("after")]);
+      return new Response(
+        sseBody([
+          ": keep-alive\n\n",
+          'event: event\nid: 1\ndata: {"seq":1,"kind":"input","text":"hi"}\n\n',
+          'event: delta\r\ndata: {"thread":"main","text":"Hel"}\r\n\r\n',
+          'event: delta\ndata: {"thread":"main","text":"lo"}\n\n',
+          'event: event\nid: 2\ndata: {"seq":2,"kind":"assistant","text":"Hello"}\n\n',
+          'event: end\ndata: {"next":2,"missed":false}\n\n',
+        ]),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      );
+    }
+    if (u.pathname.endsWith("/runs/r1")) return new Response(JSON.stringify({ id: "r1", state: "waiting", answer: "Hello" }), { status: 200 });
+    if (u.pathname.endsWith("/runs")) return new Response(JSON.stringify({ id: "r1", state: "running" }), { status: 200 });
+    return new Response(JSON.stringify(PC), { status: 200 });
+  };
+  const shoal = new Shoal({ apiKey: "sk_test", baseUrl: "https://x.test/api/v1", fetch, maxRetries: 0 });
+  const pc = await shoal.computer("a1");
+  const run = await pc.agent.run("hi");
+  const out = [];
+  for await (const e of run.stream()) out.push(e);
+  assert.equal(out.filter((e) => e.type === "text").map((e) => e.text).join(""), "Hello");
+  assert.deepEqual(out.filter((e) => e.type === "step").map((e) => e.step.kind), ["input", "assistant"]);
+  assert.deepEqual(seen, [["text/event-stream", "0", "0"]]);
+  assert.equal(run.state, "waiting");
+});
+
+test("stream stops for an approval and picks up after the server's cap", async () => {
+  let n = 0;
+  const fetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/events")) {
+      n++;
+      if (n === 1) return new Response(sseBody(['event: event\ndata: {"seq":4,"kind":"tool_call"}\n\n', 'event: end\ndata: {"next":5}\n\n']), { status: 200 });
+      assert.equal(u.searchParams.get("after"), "5");
+      return new Response(sseBody(['event: event\ndata: {"seq":6,"kind":"approval","id":"ap1"}\n\n', ": hold\n\n"]), { status: 200 });
+    }
+    if (u.pathname.endsWith("/runs/r1")) return new Response(JSON.stringify({ id: "r1", state: n === 1 ? "running" : "approval" }), { status: 200 });
+    if (u.pathname.endsWith("/runs")) return new Response(JSON.stringify({ id: "r1", state: "running" }), { status: 200 });
+    return new Response(JSON.stringify(PC), { status: 200 });
+  };
+  const shoal = new Shoal({ apiKey: "sk_test", baseUrl: "https://x.test/api/v1", fetch, maxRetries: 0 });
+  const run = await (await shoal.computer("a1")).agent.run("go");
+  const kinds = [];
+  for await (const e of run.stream()) if (e.type === "step") kinds.push(e.step.kind);
+  assert.deepEqual(kinds, ["tool_call", "approval"]);
+  assert.equal(run.state, "approval");
+  assert.equal(n, 2);
+});
+
+test("stream raises the server's refusal", async () => {
+  const fetch = async (url) => {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/events")) return new Response(JSON.stringify({ error: { code: "too_many_streams", message: "too many" } }), { status: 429 });
+    if (u.pathname.endsWith("/runs")) return new Response(JSON.stringify({ id: "r1", state: "running" }), { status: 200 });
+    return new Response(JSON.stringify(PC), { status: 200 });
+  };
+  const shoal = new Shoal({ apiKey: "sk_test", baseUrl: "https://x.test/api/v1", fetch, maxRetries: 0 });
+  const run = await (await shoal.computer("a1")).agent.run("go");
+  await assert.rejects(async () => {
+    for await (const _ of run.stream());
+  });
+});

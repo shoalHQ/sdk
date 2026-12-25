@@ -219,6 +219,49 @@ public final class ShoalTest {
             check(((Map<?, ?>) calls.get(calls.size() - 1).body()).get("files").equals(List.of("uploads/b.png")), "message carries files");
         }
 
+        // The run live: text as it is written, steps, picking up after the server's cap, stopping for an approval
+        {
+            int[] streams = {0};
+            List<String> targets = new java.util.ArrayList<>();
+            HttpServer srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            srv.createContext("/", ex -> {
+                String target = ex.getRequestURI().toString();
+                targets.add(target + " " + ex.getRequestHeaders().getFirst("Accept"));
+                String type = "application/json", body;
+                if (target.contains("/events")) {
+                    type = "text/event-stream";
+                    body = streams[0]++ == 0
+                            ? ": keep-alive\n\nevent: event\nid: 1\ndata: {\"seq\":1,\"kind\":\"input\"}\n\nevent: delta\r\ndata: {\"thread\":\"main\",\"text\":\"Hel\"}\r\n\r\nevent: delta\ndata: {\"thread\":\"main\",\"text\":\"lo\"}\n\nevent: end\ndata: {\"next\":3}\n\n"
+                            : "event: event\ndata: {\"seq\":4,\"kind\":\"assistant\",\"text\":\"Hello\"}\n\nevent: event\ndata: {\"seq\":5,\"kind\":\"approval\",\"id\":\"ap1\"}\n\n: hold\n\n";
+                } else if (target.contains("/runs/r1")) {
+                    body = "{\"id\":\"r1\",\"state\":\"" + (streams[0] > 1 ? "approval" : "running") + "\"}";
+                } else {
+                    body = "{\"id\":\"cmp_1\",\"agent_id\":\"a1\"}";
+                }
+                byte[] out = body.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", type);
+                ex.sendResponseHeaders(200, out.length);
+                ex.getResponseBody().write(out);
+                ex.close();
+            });
+            srv.start();
+            Shoal s = Shoal.builder().apiKey("sk_test").baseUrl("http://127.0.0.1:" + srv.getAddress().getPort() + "/api/v1").maxRetries(0).build();
+            Run run = s.computer("a1").agent().getRun("r1");
+            StringBuilder text = new StringBuilder();
+            List<String> kinds = new java.util.ArrayList<>();
+            run.stream(e -> {
+                if (e.isText()) text.append(e.text());
+                else kinds.add(String.valueOf(e.step().get("kind")));
+            });
+            check(text.toString().equals("Hello"), "stream text: " + text);
+            check(kinds.equals(List.of("input", "assistant", "approval")), "stream steps: " + kinds);
+            check("approval".equals(run.state()), "stream ends with the run refreshed");
+            List<String> st = targets.stream().filter(t -> t.contains("/events")).toList();
+            check(st.get(0).contains("after=0") && st.get(0).endsWith("text/event-stream"), "stream asks for event-stream: " + st);
+            check(st.get(1).contains("after=3"), "stream picks up after the cap: " + st);
+            srv.stop(0);
+        }
+
         System.out.println(failures == 0 ? "all tests passed" : failures + " failed");
         System.exit(failures == 0 ? 0 : 1);
     }

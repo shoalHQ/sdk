@@ -1,4 +1,5 @@
-use crate::client::{seg, Transport};
+use crate::client::{seg, sse_frame, Transport};
+use std::collections::VecDeque;
 use crate::error::{Error, ErrorKind, Result};
 use reqwest::Method;
 use serde_json::{json, Value};
@@ -199,6 +200,13 @@ impl Run {
         self.agent.t.request(Method::GET, &format!("{}/events", self.path()), None, &[("after", after.to_string()), ("wait", wait_secs.to_string())], None).await
     }
 
+    /// The run live: each step as it happens and, between them, the reply as the model writes it. Read it with
+    /// [`RunStream::next`]. Text pieces aren't stored: the whole reply still arrives as an "assistant" step. It ends
+    /// when the run stops or waits for a person (an approval or a question); [`RunStream::run`] is then refreshed.
+    pub fn stream(&self, after: u64) -> RunStream {
+        RunStream { run: self.clone(), after, res: None, buf: String::new(), ready: VecDeque::new(), waits: false, settle: false, done: false }
+    }
+
     /// This run as a conversation, oldest first: what a person should see. Each message has `id`, `run`, `seq`, `at`,
     /// `from` ("person", "agent" or "shoal"), `type` ("message", "question", "approval" or "status") and `text`; a
     /// question or approval also says how it ended. Notes to the agent, its helpers and its tool calls are left out.
@@ -278,5 +286,117 @@ impl Run {
     /// Starts a new run that carries on from this one, with files on the computer.
     pub async fn follow_up_with(&self, text: &str, files: &[&str]) -> Result<Run> {
         self.agent.start_with(text, Some(self.id()), files).await
+    }
+}
+
+/// One piece of a live run ([`Run::stream`]). The main agent's thread is "main"; a helper's is its id.
+#[derive(Debug, Clone)]
+pub enum StreamEvent {
+    /// A piece of the reply as the model writes it.
+    Text { thread: String, text: String },
+    /// A whole step, as [`Run::events`] gives it.
+    Step { thread: String, step: Value },
+}
+
+/// A run, live. See [`Run::stream`].
+pub struct RunStream {
+    run: Run,
+    after: u64,
+    res: Option<reqwest::Response>,
+    buf: String,
+    ready: VecDeque<StreamEvent>,
+    waits: bool,
+    /// The stream ended, or a step waits for a person: see where the run is once what came is handed out.
+    settle: bool,
+    done: bool,
+}
+
+impl RunStream {
+    /// The run, refreshed once the stream has ended.
+    pub fn run(&self) -> &Run {
+        &self.run
+    }
+
+    /// The next piece, or None once the run stops or waits for a person.
+    pub async fn next(&mut self) -> Result<Option<StreamEvent>> {
+        loop {
+            if let Some(e) = self.ready.pop_front() {
+                return Ok(Some(e));
+            }
+            if self.done {
+                return Ok(None);
+            }
+            if self.settle {
+                self.settle = false;
+                self.run.refresh().await?;
+                if self.run.finished() || matches!(self.run.state(), "approval" | "question") {
+                    self.done = true;
+                } else if !self.waits {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+                continue;
+            }
+            if self.res.is_none() {
+                let path = format!("{}/events", self.run.path());
+                self.res = Some(self.run.agent.t.sse(&path, self.after).await?);
+                self.buf.clear();
+                self.waits = false;
+            }
+            let chunk = match self.res.as_mut() {
+                Some(r) => r.chunk().await.map_err(|e| Error::new(ErrorKind::Connection, format!("The stream from Shoal broke: {e}")))?,
+                None => None,
+            };
+            match chunk {
+                Some(bytes) => {
+                    self.buf.push_str(&String::from_utf8_lossy(&bytes).replace("\r\n", "\n").replace('\r', "\n"));
+                    while let Some(at) = self.buf.find("\n\n") {
+                        let raw: String = self.buf.drain(..at + 2).collect();
+                        if let Some((event, data)) = sse_frame(&raw) {
+                            self.take(&event, &data);
+                        }
+                        if self.waits {
+                            break;
+                        }
+                    }
+                    if !self.waits {
+                        continue;
+                    }
+                }
+                None => {
+                    let rest = std::mem::take(&mut self.buf);
+                    if let Some((event, data)) = sse_frame(&rest) {
+                        self.take(&event, &data);
+                    }
+                }
+            }
+            self.res = None;
+            self.settle = true;
+        }
+    }
+
+    fn take(&mut self, event: &str, data: &str) {
+        let v: Value = serde_json::from_str(if data.is_empty() { "{}" } else { data }).unwrap_or(Value::Null);
+        let thread = v.get("thread").and_then(Value::as_str).filter(|t| !t.is_empty()).unwrap_or("main").to_string();
+        match event {
+            "delta" => self.ready.push_back(StreamEvent::Text { thread, text: v.get("text").and_then(Value::as_str).unwrap_or_default().to_string() }),
+            "event" => {
+                if let Some(n) = v.get("seq").and_then(Value::as_u64) {
+                    self.after = n;
+                }
+                let kind = v.get("kind").and_then(Value::as_str).unwrap_or_default();
+                // A step that waits for a person: the run waits too, and the stream would idle until they answer.
+                let open = |k: &str| v.get(k).map_or(true, Value::is_null);
+                if matches!(kind, "approval" | "question") && open("decision") && open("answer") {
+                    self.waits = true;
+                }
+                self.ready.push_back(StreamEvent::Step { thread, step: v });
+            }
+            "end" => {
+                if let Some(n) = v.get("next").and_then(Value::as_u64) {
+                    self.after = n;
+                }
+            }
+            _ => {}
+        }
     }
 }

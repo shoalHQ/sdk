@@ -21,7 +21,7 @@ import {
 } from "@useshoal/sdk";
 
 export { streamFromLinks, connectComputer, AppComputer, APP_EVENTS };
-export type { LinkSource, SessionSource, ComputerSession, ShoalEvent, StreamLink, EventStream, Run, RunEvent, Question } from "@useshoal/sdk";
+export type { LinkSource, SessionSource, ComputerSession, ShoalEvent, StreamLink, EventStream, Run, RunEvent, Question, StreamEvent } from "@useshoal/sdk";
 
 export type EventsState = {
   /** The latest events, oldest first, at most `keep` of them. */
@@ -133,7 +133,11 @@ export function useShoalEvents(source: LinkSource | AppComputer, options: { keep
  *
  *     const pc = useShoalComputer("agent-0042", async () => (await fetch("/my-backend/shoal-session")).json());
  */
-export function useShoalComputer(agentId: string, getSession: SessionSource, options: { baseUrl?: string } = {}): AppComputer {
+/**
+ * The computer for a screen. Pass `fetch` from "expo/fetch" to see replies as they are written (useAgentRun's
+ * `draft`): React Native's built-in fetch can't read a stream as it arrives.
+ */
+export function useShoalComputer(agentId: string, getSession: SessionSource, options: { baseUrl?: string; fetch?: typeof fetch } = {}): AppComputer {
   const latest = useRef(getSession);
   latest.current = getSession;
   const ref = useRef<{ id: string; pc: AppComputer } | null>(null);
@@ -157,6 +161,11 @@ export type AgentRunState = {
    * to the agent, its helpers and its tool calls are left out. Empty after start() or followUp().
    */
   history: Message[];
+  /**
+   * The reply the agent is writing now, as it comes; "" between replies. Show it under steps until agent.said brings
+   * the whole text. Needs a fetch that can stream (useShoalComputer's fetch option); otherwise it stays "".
+   */
+  draft: string;
   /** True from start() until the run stops or waits on the person (a question or an approval). */
   busy: boolean;
   error: unknown;
@@ -190,6 +199,28 @@ export function useAgentRun(pc: AppComputer): AgentRunState {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const current = useRef<Run | null>(null);
+  const [draft, setDraft] = useState("");
+
+  // The reply as the model writes it, while the run works. The stream stops when the run waits on the person, and
+  // starts again once it is busy again.
+  const runId = run?.id;
+  useEffect(() => {
+    const r = current.current;
+    if (!busy || !r || r.id !== runId) return;
+    const ctl = new AbortController();
+    void (async () => {
+      try {
+        for await (const e of r.stream({ signal: ctl.signal })) {
+          if (ctl.signal.aborted) return;
+          if (e.type === "text" && e.thread === "main") setDraft((d) => d + e.text);
+          else if (e.type === "step" && e.thread === "main" && e.step.kind === "assistant") setDraft("");
+        }
+      } catch {
+        // No streaming fetch, or the stream broke: the steps still come from the live events.
+      }
+    })();
+    return () => ctl.abort();
+  }, [busy, runId]);
 
   // One live stream of the computer's agent steps, kept to the current run.
   useEffect(() => {
@@ -226,6 +257,7 @@ export function useAgentRun(pc: AppComputer): AgentRunState {
       current.current = r;
       setSteps([]);
       setHistory([]);
+      setDraft("");
       setRun(r);
       setBusy(!r.finished && r.state !== "approval" && r.state !== "question");
     } catch (e) {
@@ -250,6 +282,7 @@ export function useAgentRun(pc: AppComputer): AgentRunState {
     run,
     steps,
     history,
+    draft,
     busy,
     error,
     start: (input, files) => track(() => pc.agent.run(input, { files })),

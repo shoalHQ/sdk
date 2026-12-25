@@ -63,6 +63,16 @@ pc.setMcpServers(List.of(Map.of(   // the computer's: code mode and the agent ca
 agent.setSkills(List.of(Map.of("name", "reply-style", "content", "Answer in two lines.", "always", true)));
 ```
 
+## The reply as it is written
+
+Follow a run live: each step, and between them the reply as the model writes it. It ends when the run stops or waits for a person.
+
+```java
+run.stream(e -> {
+    if (e.isText() && e.thread().equals("main")) System.out.print(e.text());
+});
+```
+
 ## Live events
 
 One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.

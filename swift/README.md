@@ -51,6 +51,16 @@ for try await event in pc.events() {
 }
 ```
 
+## The reply as it is written
+
+Follow a run live: each step, and between them the reply as the model writes it. It ends when the run stops or waits for a person.
+
+```swift
+for try await e in run.stream() {
+    if case .text("main", let piece) = e { reply += piece }
+}
+```
+
 ## Events only
 
 If the app only shows activity, your backend can hand it stream links instead (`stream_link`), which last a minute

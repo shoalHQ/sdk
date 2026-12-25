@@ -66,6 +66,17 @@ function Chat({ agentId, token }: { agentId: string; token: string }) {
 - `useShoalEvents(pc, { keep, enabled })` returns `{ events, last, connected, error }`.
 - Outside React: `connectComputer(agentId, getSession)` from `@useshoal/sdk`, with `pc.agent.run()` and `pc.stream()`.
 
+### The reply as it is written
+
+`draft` from `useAgentRun` is the reply the agent is writing now. React Native's own `fetch` can't read a stream as it arrives, so pass Expo's:
+
+```tsx
+import { fetch } from "expo/fetch";
+
+const pc = useShoalComputer("agent-0042", getSession, { fetch });
+const { steps, draft } = useAgentRun(pc);
+```
+
 ### Events only
 
 If the app only shows activity, your backend can hand it stream links instead (`shoal.streamLink({ agentId })`).

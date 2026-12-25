@@ -90,6 +90,114 @@ class Transport
         return [$status, (string) $text];
     }
 
+    /**
+     * A server-sent event stream: yields [event, data] for each frame, comments skipped. Stop iterating to close it.
+     *
+     * @return \Generator<int, array{0: string, 1: string}>
+     */
+    public function sse(string $path, int $after = 0): \Generator
+    {
+        $url = rtrim($this->baseUrl, '/') . $path . '?after=' . $after;
+        $headers = [
+            'Authorization: Bearer ' . $this->apiKey,
+            'User-Agent: shoal-php/' . Shoal::VERSION,
+            'Accept: text/event-stream',
+            'Last-Event-ID: ' . $after,
+        ];
+        $buf = '';
+        foreach ($this->chunks($url, $headers) as $chunk) {
+            $buf .= str_replace(["\r\n", "\r"], "\n", $chunk);
+            while (($at = strpos($buf, "\n\n")) !== false) {
+                $frame = self::frame(substr($buf, 0, $at));
+                $buf = substr($buf, $at + 2);
+                if ($frame !== null) {
+                    yield $frame;
+                }
+            }
+        }
+        $frame = self::frame($buf);
+        if ($frame !== null) {
+            yield $frame;
+        }
+    }
+
+    /** One frame's [event, data], or null for a frame of comments only. */
+    public static function frame(string $raw): ?array
+    {
+        $event = 'message';
+        $data = [];
+        foreach (explode("\n", $raw) as $line) {
+            if ($line === '' || $line[0] === ':') {
+                continue;
+            }
+            [$name, $value] = array_pad(explode(':', $line, 2), 2, '');
+            $value = str_starts_with($value, ' ') ? substr($value, 1) : $value;
+            if ($name === 'event') {
+                $event = $value;
+            } elseif ($name === 'data') {
+                $data[] = $value;
+            }
+        }
+        return !$data && $event === 'message' ? null : [$event, implode("\n", $data)];
+    }
+
+    /**
+     * A GET whose answer comes chunk by chunk, as it arrives. Throws for an error answer. Tests replace it.
+     *
+     * @return \Generator<int, string>
+     */
+    protected function chunks(string $url, array $headers): \Generator
+    {
+        $buf = '';
+        $status = 0;
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_HTTPHEADER => $headers,
+            // No overall timeout: a stream lasts as long as the run, and the server sends a comment every 15 s.
+            CURLOPT_CONNECTTIMEOUT_MS => (int) (min($this->timeout, 10) * 1000),
+            CURLOPT_HEADERFUNCTION => function ($ch, string $h) use (&$status): int {
+                if (preg_match('#^HTTP/\S+ (\d{3})#', $h, $m)) {
+                    $status = (int) $m[1];
+                }
+                return strlen($h);
+            },
+            CURLOPT_WRITEFUNCTION => function ($ch, string $data) use (&$buf): int {
+                $buf .= $data;
+                return strlen($data);
+            },
+        ]);
+        $mh = curl_multi_init();
+        curl_multi_add_handle($mh, $ch);
+        try {
+            do {
+                $st = curl_multi_exec($mh, $running);
+                if ($running) {
+                    curl_multi_select($mh, 1.0);
+                }
+                if ($status > 0 && $status < 400 && $buf !== '') {
+                    $out = $buf;
+                    $buf = '';
+                    yield $out;
+                }
+            } while ($running && $st === CURLM_OK);
+            $info = curl_multi_info_read($mh);
+            if ($info && $info['result'] !== CURLE_OK) {
+                throw new ConnectionError("Couldn't reach Shoal: " . curl_strerror($info['result']));
+            }
+            if ($status >= 400) {
+                $parsed = json_decode($buf, true);
+                throw ShoalException::fromResponse($status, $parsed ?? $buf);
+            }
+            if ($buf !== '') {
+                yield $buf;
+            }
+        } finally {
+            curl_multi_remove_handle($mh, $ch);
+            curl_close($ch);
+            curl_multi_close($mh);
+        }
+    }
+
     protected function pause(int $attempt): void
     {
         $ms = min(8000, 500 * (2 ** $attempt)) * (0.5 + mt_rand() / mt_getrandmax() / 2);

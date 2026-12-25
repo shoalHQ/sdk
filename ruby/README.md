@@ -48,6 +48,14 @@ Standard library only. Ruby 3.0 or later.
 
 Docs: https://dev.useshoal.com/docs
 
+## The reply as it is written
+
+Follow a run live: each step, and between them the reply as the model writes it. It ends when the run stops or waits for a person.
+
+```ruby
+run.stream { |e| print e.text if e.type == "text" && e.thread == "main" }
+```
+
 ## Live events
 
 One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.

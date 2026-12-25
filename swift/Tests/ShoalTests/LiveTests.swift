@@ -69,8 +69,23 @@ final class LiveTests: XCTestCase {
             XCTAssertTrue(q.answer?.lowercased().contains("blue") ?? false, "reply() answers: \(q.answer ?? "nil")")
         }
 
+        // The reply as it is written.
+        var essay = try await pc.agent.run("Write a 300-word essay about herons. Do not use any tools.")
+        var streamed = ""
+        var sawReply = false
+        for try await e in essay.stream() {
+            switch e {
+            case .text("main", let piece): if !sawReply { streamed += piece }
+            case .step(_, let step): if step["kind"]?.stringValue == "assistant" { sawReply = true }
+            default: break
+            }
+        }
+        try await essay.refresh()
+        XCTAssertGreaterThan(streamed.count, 100, "text pieces arrived before the reply step")
+        XCTAssertEqual(essay.state, "waiting")
+
         let runs = try await pc.agent.runs(limit: 10)
-        XCTAssertGreaterThanOrEqual(runs.count, 4, "runs() lists them")
+        XCTAssertGreaterThanOrEqual(runs.count, 5, "runs() lists them")
         try await Task.sleep(nanoseconds: 2_000_000_000)
         let count = await seen.value
         XCTAssertGreaterThan(count, 0, "the stream delivered events")

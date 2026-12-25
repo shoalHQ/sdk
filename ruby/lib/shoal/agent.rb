@@ -2,6 +2,10 @@ module Shoal
   # The events meant for a person, as an app shows them. A stream link for an app carries only these.
   APP_EVENTS = %w[agent.said agent.question agent.needs_approval agent.answered agent.failed agent.sent].freeze
 
+  # One piece of a live run (Run#stream). type "text": a piece of the reply as the model writes it (thread, text).
+  # type "step": a whole step, as #events gives it (step). The main agent's thread is "main"; a helper's is its id.
+  StreamEvent = Struct.new(:type, :thread, :text, :step, keyword_init: true)
+
   # One run of the computer's agent. Get one with Agent#run.
   class Run
     FIELDS = %w[id state answer error origin continued_from created_at updated_at usage approvals questions helpers].freeze
@@ -54,6 +58,43 @@ module Shoal
         refresh
         break if finished?
       end
+    end
+
+    # The run live: yields each step as it happens and, between them, the reply as the model writes it (type
+    # "text"). Text pieces aren't stored: the whole reply still arrives as an "assistant" step. Returns when the run
+    # stops or waits for a person (an approval or a question), with the run refreshed.
+    def stream(after: 0)
+      return enum_for(:stream, after: after) unless block_given?
+
+      cursor = after
+      loop do
+        waits = false
+        t.sse("#{path}/events", after: cursor) do |event, data|
+          case event
+          when "delta"
+            d = JSON.parse(data)
+            yield StreamEvent.new(type: "text", thread: d["thread"] || "main", text: d["text"].to_s)
+            nil
+          when "event"
+            step = JSON.parse(data)
+            cursor = step["seq"] || cursor
+            yield StreamEvent.new(type: "step", thread: step["thread"] || "main", text: "", step: step)
+            # A step that waits for a person: the run waits too, and the stream would idle until they answer.
+            if %w[approval question].include?(step["kind"]) && !step["decision"] && !step["answer"]
+              waits = true
+              :stop
+            end
+          when "end"
+            cursor = JSON.parse(data.empty? ? "{}" : data)["next"] || cursor
+            nil
+          end
+        end
+        refresh
+        break if finished? || %w[approval question].include?(state)
+
+        sleep(0.5) unless waits
+      end
+      self
     end
 
     # This run as a conversation, oldest first: what a person should see. Each message is a hash with id, run, seq,

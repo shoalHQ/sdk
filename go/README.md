@@ -51,6 +51,19 @@ No dependencies beyond the standard library. Go 1.21 or later.
 
 Docs: https://dev.useshoal.com/docs
 
+## The reply as it is written
+
+Follow a run live: each step, and between them the reply as the model writes it. It ends when the run stops or waits for a person.
+
+```go
+err = run.Stream(ctx, 0, func(e shoal.StreamEvent) error {
+	if e.Type == "text" && e.Thread == "main" {
+		fmt.Print(e.Text)
+	}
+	return nil
+})
+```
+
 ## Live events
 
 One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.

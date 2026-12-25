@@ -45,6 +45,17 @@ No dependencies. Works in Node 18+, Bun, Deno and Cloudflare Workers.
 
 Docs: https://dev.useshoal.com/docs/sdk-typescript
 
+## The reply as it is written
+
+Follow a run live: each step, and between them the reply as the model writes it. It ends when the run stops or waits for a person.
+
+```ts
+const run = await pc.agent.run("Summarise this week's mail");
+for await (const e of run.stream())
+  if (e.type === "text" && e.thread === "main") process.stdout.write(e.text);
+console.log(run.state); // refreshed when the stream ends
+```
+
 ## Live events
 
 One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.

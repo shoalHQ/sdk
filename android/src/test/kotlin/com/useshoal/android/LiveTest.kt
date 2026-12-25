@@ -69,7 +69,18 @@ class LiveTest {
         q.waitFor()
         assertTrue(q.answer.orEmpty().lowercase().contains("blue"), "reply() answers: ${q.answer}")
 
-        assertTrue(pc.agent.runs(10).size >= 4, "runs() lists them")
+        // The reply as it is written.
+        val essay = pc.agent.run("Write a 300-word essay about herons. Do not use any tools.")
+        var streamed = ""
+        var sawReply = false
+        essay.stream().collect { e ->
+            if (e is StreamEvent.Text && e.thread == "main" && !sawReply) streamed += e.text
+            if (e is StreamEvent.Step && e.step.optString("kind") == "assistant") sawReply = true
+        }
+        assertTrue(streamed.length > 100, "text pieces arrived before the reply step: ${streamed.length}")
+        assertEquals("waiting", essay.state)
+
+        assertTrue(pc.agent.runs(10).size >= 5, "runs() lists them")
         // The live stream: one event arrives after a fresh run.
         val event: ShoalEvent = coroutineScope {
             val first = async { withTimeout(120_000) { pc.events().first() } }

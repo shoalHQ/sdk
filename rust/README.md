@@ -53,6 +53,19 @@ if run.state() == "approval" {
 MCP servers belong to the computer (`pc.set_mcp_servers(json!([...]))`, which code mode and the agent both call); skills to the agent (`agent.set_skills(json!([...]))`). Header values may
 use `{{secret:NAME}}`.
 
+## The reply as it is written
+
+Follow a run live: each step, and between them the reply as the model writes it. It ends when the run stops or waits for a person.
+
+```rust
+let mut s = run.stream(0);
+while let Some(e) = s.next().await? {
+    if let shoal::StreamEvent::Text { thread, text } = e {
+        if thread == "main" { print!("{text}"); }
+    }
+}
+```
+
 ## Live events
 
 One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.

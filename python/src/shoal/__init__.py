@@ -1,6 +1,6 @@
 """Shoal: give each of your agents its own computer."""
 
-from ._agent import APP_EVENTS, Agent, AgentSettings, Approval, Question, RemoteMCPServer, Run, RunFailedError, RunTimeoutError, Skill
+from ._agent import APP_EVENTS, Agent, AgentSettings, Approval, Question, RemoteMCPServer, Run, RunFailedError, RunTimeoutError, Skill, StreamEvent
 from ._callbacks import Event, verify_callback
 from ._client import VERSION as __version__
 from ._client import Computer, McpServer, Secret, Shoal
@@ -25,6 +25,7 @@ __all__ = [
     "Agent",
     "AgentSettings",
     "Run",
+    "StreamEvent",
     "APP_EVENTS",
     "Approval",
     "Question",

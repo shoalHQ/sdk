@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, AsyncIterator, Dict, List, Literal, Optional, TypedDict
@@ -11,7 +12,7 @@ from ._errors import ShoalError
 if TYPE_CHECKING:  # pragma: no cover
     from ._client import _Transport
 
-__all__ = ["Agent", "AgentSettings", "Run", "Approval", "RemoteMCPServer", "Skill", "RunFailedError", "RunTimeoutError"]
+__all__ = ["Agent", "AgentSettings", "Run", "StreamEvent", "Approval", "RemoteMCPServer", "Skill", "RunFailedError", "RunTimeoutError"]
 
 #: A run in one of these states has stopped: "waiting" means it answered and can be continued.
 FINISHED = frozenset({"waiting", "done", "failed", "cancelled"})
@@ -48,6 +49,19 @@ class AgentSettings(TypedDict, total=False):
     approval_timeout_secs: int
     helpers: Dict[str, Any]  # {enabled, max_live, background, model, types: [{name, description, instructions, max_steps}]}
     skills: List[Skill]
+
+
+@dataclass
+class StreamEvent:
+    """
+    One piece of a live run. type "text": a piece of the reply as the model writes it (text, thread). type "step": a
+    whole step, as events() gives it (step). The main agent's thread is "main"; a helper's is its id.
+    """
+
+    type: Literal["text", "step"]
+    thread: str = "main"
+    text: str = ""
+    step: Optional[Dict[str, Any]] = None
 
 
 class RunFailedError(ShoalError):
@@ -176,6 +190,40 @@ class Run:
                 await self.refresh()
                 if self.finished:
                     return
+
+    async def stream(self, *, after: int = 0) -> AsyncIterator[StreamEvent]:
+        """
+        The run live: each step as it happens and, between them, the reply as the model writes it (type "text").
+        Text pieces are not stored: the whole reply still arrives as an "assistant" step. Ends when the run stops or
+        waits for a person (an approval or a question); the run is refreshed, so read its state afterwards.
+        """
+        cursor = after
+        while True:
+            waits = False
+            frames = self._agent._t.sse(f"{self._path}/events", after=cursor)
+            try:
+                async for event, data in frames:
+                    if event == "delta":
+                        d = json.loads(data)
+                        yield StreamEvent("text", thread=d.get("thread") or "main", text=d.get("text") or "")
+                    elif event == "event":
+                        step = json.loads(data)
+                        cursor = step.get("seq", cursor)
+                        yield StreamEvent("step", thread=step.get("thread") or "main", step=step)
+                        # A step that waits for a person: the run waits too, and the stream would idle until they answer.
+                        if step.get("kind") in ("approval", "question") and not step.get("decision") and not step.get("answer"):
+                            waits = True
+                            break
+                    elif event == "end":
+                        cursor = json.loads(data or "{}").get("next", cursor)
+            finally:
+                await frames.aclose()
+            await self.refresh()
+            if self.finished or self.state in ("approval", "question"):
+                return
+            if waits:
+                continue
+            await asyncio.sleep(0.5)
 
     async def messages(self) -> List[Dict[str, Any]]:
         """

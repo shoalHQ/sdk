@@ -91,6 +91,58 @@ public final class Run {
         }
     }
 
+    /**
+     * The run live: calls {@code on} with each step as it happens and, between them, the reply as the model writes
+     * it. Text pieces aren't stored: the whole reply still arrives as an "assistant" step. Returns when the run stops
+     * or waits for a person (an approval or a question), with the run refreshed.
+     */
+    @SuppressWarnings("unchecked")
+    public Run stream(long after, Consumer<StreamEvent> on) {
+        long[] cursor = {after};
+        while (true) {
+            boolean[] waits = {false};
+            agent.t.sse(path() + "/events", cursor[0], (event, data) -> {
+                Object v = data.isEmpty() ? null : Json.parse(data);
+                Map<String, Object> m = v instanceof Map ? (Map<String, Object>) v : Map.of();
+                Object th = m.get("thread");
+                String thread = th instanceof String t && !t.isEmpty() ? t : "main";
+                switch (event) {
+                    case "delta" -> on.accept(new StreamEvent("text", thread, String.valueOf(m.getOrDefault("text", "")), null));
+                    case "event" -> {
+                        if (m.get("seq") instanceof Number n) cursor[0] = n.longValue();
+                        on.accept(new StreamEvent("step", thread, "", m));
+                        // A step that waits for a person: the run waits too, and the stream would idle until they answer.
+                        Object kind = m.get("kind");
+                        if (("approval".equals(kind) || "question".equals(kind)) && m.get("decision") == null && m.get("answer") == null) {
+                            waits[0] = true;
+                            return true;
+                        }
+                    }
+                    case "end" -> {
+                        if (m.get("next") instanceof Number n) cursor[0] = n.longValue();
+                    }
+                    default -> {}
+                }
+                return false;
+            });
+            refresh();
+            if (finished() || "approval".equals(state()) || "question".equals(state())) return this;
+            if (!waits[0]) {
+                try {
+                    Thread.sleep(500);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return this;
+                }
+            }
+        }
+    }
+
+    /** The run live from its start. See {@link #stream(long, Consumer)}. */
+    public Run stream(Consumer<StreamEvent> on) {
+        return stream(0, on);
+    }
+
     /** Sends the running agent a message; it reads it at its next step. */
     /**
      * This run as a conversation, oldest first: what a person should see. Each message has id, run, seq, at, from

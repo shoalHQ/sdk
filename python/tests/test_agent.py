@@ -168,3 +168,74 @@ async def test_files_and_runs_with_files():
     await run.message(files=["uploads/b.png"])
     assert calls[-1][3] == {"input": "", "files": ["uploads/b.png"]}
     await shoal.close()
+
+
+def sse(*frames):
+    return "".join(frames).encode()
+
+
+async def test_stream_text_and_steps():
+    body = sse(
+        ": keep-alive\n\n",
+        'event: event\nid: 1\ndata: {"seq":1,"kind":"input","text":"hi"}\n\n',
+        'event: delta\ndata: {"thread":"main","text":"Hel"}\n\n',
+        'event: delta\ndata: {"thread":"main","text":"lo"}\n\n',
+        'event: event\nid: 2\ndata: {"seq":2,"kind":"assistant","text":"Hello"}\n\n',
+        'event: end\ndata: {"next":2,"missed":false}\n\n',
+    )
+    seen = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/events"):
+            seen.append((req.headers.get("accept"), req.headers.get("last-event-id"), req.url.params.get("after")))
+            return httpx.Response(200, content=body, headers={"content-type": "text/event-stream"})
+        if req.url.path.endswith("/runs/r1"):
+            return httpx.Response(200, json={"id": "r1", "state": "waiting", "answer": "Hello"})
+        if req.url.path.endswith("/computers"):
+            return httpx.Response(200, json=PC)
+        return httpx.Response(404, json={"error": {"code": "not_found", "message": "no"}})
+
+    shoal = Shoal("sk_test", base_url="https://x.test/api/v1", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle)), max_retries=0)
+    pc = await shoal.computer("a1")
+    from shoal import Run
+    run = Run._from(pc.agent, {"id": "r1", "state": "running"})
+    out = [e async for e in run.stream()]
+    assert "".join(e.text for e in out if e.type == "text") == "Hello"
+    assert [e.step["kind"] for e in out if e.type == "step"] == ["input", "assistant"]
+    assert seen == [("text/event-stream", "0", "0")]
+    assert run.state == "waiting"
+
+
+async def test_stream_stops_for_an_approval_and_resumes_after_a_cap():
+    calls = {"events": 0}
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/events"):
+            calls["events"] += 1
+            if calls["events"] == 1:  # the stream's ten minutes ran out with the run still going
+                return httpx.Response(200, content=sse('event: event\ndata: {"seq":4,"kind":"tool_call"}\n\n', 'event: end\ndata: {"next":5}\n\n'))
+            assert req.url.params.get("after") == "5"
+            return httpx.Response(200, content=sse('event: event\ndata: {"seq":6,"kind":"approval","id":"ap1"}\n\n', ": hold\n\n"))
+        if req.url.path.endswith("/runs/r1"):
+            return httpx.Response(200, json={"id": "r1", "state": "running" if calls["events"] == 1 else "approval"})
+        return httpx.Response(200, json=PC)
+
+    shoal = Shoal("sk_test", base_url="https://x.test/api/v1", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle)), max_retries=0)
+    pc = await shoal.computer("a1")
+    from shoal import Run
+    run = Run._from(pc.agent, {"id": "r1", "state": "running"})
+    kinds = [e.step["kind"] async for e in run.stream() if e.type == "step"]
+    assert kinds == ["tool_call", "approval"] and run.state == "approval" and calls["events"] == 2
+
+
+async def test_stream_error_is_raised():
+    def handle(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/events"):
+            return httpx.Response(429, json={"error": {"code": "too_many_streams", "message": "too many"}})
+        return httpx.Response(200, json=PC)
+
+    shoal = Shoal("sk_test", base_url="https://x.test/api/v1", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle)), max_retries=0)
+    pc = await shoal.computer("a1")
+    from shoal import Run, ShoalError
+    with pytest.raises(ShoalError):
+        [e async for e in Run._from(pc.agent, {"id": "r1", "state": "running"}).stream()]

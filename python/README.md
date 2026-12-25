@@ -46,6 +46,18 @@ event = verify_callback(raw_body, request.headers["shoal-signature"], os.environ
 
 Docs: https://dev.useshoal.com/docs/sdk-python
 
+## The reply as it is written
+
+Follow a run live: each step, and between them the reply as the model writes it. It ends when the run stops or waits for a person.
+
+```python
+run = await pc.agent.run("Summarise this week's mail")
+async for e in run.stream():
+    if e.type == "text" and e.thread == "main":
+        print(e.text, end="", flush=True)
+print(run.state)  # refreshed when the stream ends
+```
+
 ## Live events
 
 One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.

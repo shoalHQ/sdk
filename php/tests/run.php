@@ -191,5 +191,52 @@ check(end($t->calls)['body'] === ['input' => 'What is this?', 'files' => ['uploa
 $run->message('', ['uploads/b.png']);
 check(end($t->calls)['body'] === ['input' => '', 'files' => ['uploads/b.png']], 'message carries files');
 
+// The run live: text as it is written, steps, picking up after the server's cap, stopping for an approval
+class StreamStub extends StubTransport
+{
+    public array $streams = [];
+
+    public function __construct(array $routes, private array $answers)
+    {
+        parent::__construct($routes);
+    }
+
+    protected function chunks(string $url, array $headers): \Generator
+    {
+        $this->streams[] = [$url, $headers];
+        $body = array_shift($this->answers);
+        // Split mid-frame, to check frames are joined across chunks.
+        yield substr($body, 0, 17);
+        yield substr($body, 17);
+    }
+}
+$state = 'running';
+$st = new StreamStub(['POST /computers' => [200, $pc], 'GET /computers/a1/runs/r1' => function () use (&$state) {
+    return [200, ['id' => 'r1', 'state' => $state]];
+}], [
+    ": keep-alive\n\nevent: event\nid: 1\ndata: {\"seq\":1,\"kind\":\"input\"}\n\nevent: delta\r\ndata: {\"thread\":\"main\",\"text\":\"Hel\"}\r\n\r\nevent: delta\ndata: {\"thread\":\"main\",\"text\":\"lo\"}\n\nevent: end\ndata: {\"next\":3}\n\n",
+    "event: event\ndata: {\"seq\":4,\"kind\":\"assistant\",\"text\":\"Hello\"}\n\nevent: event\ndata: {\"seq\":5,\"kind\":\"approval\",\"id\":\"ap1\"}\n\n: hold\n\n",
+]);
+$shoal = new Shoal('sk_test', transport: $st);
+$run = $shoal->computer('a1')->agent()->getRun('r1');
+$text = '';
+$kinds = [];
+foreach ($run->stream() as $e) {
+    if ($e['type'] === 'text') {
+        $text .= $e['text'];
+    } else {
+        $kinds[] = $e['step']['kind'];
+    }
+    if ($e['type'] === 'step' && $e['step']['kind'] === 'assistant') {
+        $state = 'approval';
+    }
+}
+check($text === 'Hello', "stream text: $text");
+check($kinds === ['input', 'assistant', 'approval'], 'stream steps: ' . implode(',', $kinds));
+check($run->state === 'approval', 'stream ends with the run refreshed');
+check(str_contains($st->streams[0][0], 'after=0') && in_array('Accept: text/event-stream', $st->streams[0][1], true), 'stream asks for event-stream');
+check(str_contains($st->streams[1][0], 'after=3'), 'stream picks up after the cap');
+check(Transport::frame(': only a comment') === null, 'a comment frame is skipped');
+
 echo $failures === 0 ? "all tests passed\n" : "$failures failed\n";
 exit($failures === 0 ? 0 : 1);

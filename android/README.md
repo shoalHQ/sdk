@@ -49,6 +49,16 @@ lifecycleScope.launch {
 A `Run` has `id`, `state`, `answer`, `error`, `questions`, `approvals`, and `refresh`, `waitFor`, `steps`, `message`, `reply`, `approve`,
 `deny`, `cancel` and `followUp`. Errors are `ShoalException` with `status`, `code` and `message`.
 
+## The reply as it is written
+
+Follow a run live: each step, and between them the reply as the model writes it. It ends when the run stops or waits for a person.
+
+```kotlin
+run.stream().collect { e ->
+    if (e is StreamEvent.Text && e.thread == "main") reply.value += e.text
+}
+```
+
 ## Events only
 
 If the app only shows activity, your backend can hand it stream links instead (`stream_link`), which last a minute
