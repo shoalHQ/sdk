@@ -97,7 +97,7 @@ class ShoalComputer(
             val req = Request.Builder()
                 .url(baseUrl + p + query)
                 .header("Authorization", "Bearer ${s.token}")
-                .header("User-Agent", "shoal-android/0.3.7")
+                .header("User-Agent", "shoal-android/0.3.8")
                 .method(
                     method,
                     bytes?.toRequestBody(OCTETS)

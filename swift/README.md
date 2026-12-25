@@ -3,7 +3,7 @@
 Live events from your agents' computers in a Swift app. iOS 15, macOS 12 and later; no dependencies.
 
 ```swift
-.package(url: "https://github.com/shoalHQ/sdk", from: "0.3.7")
+.package(url: "https://github.com/shoalHQ/sdk", from: "0.3.8")
 ```
 
 The code lives in the `swift` folder; the package manifest is at the repository root.

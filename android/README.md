@@ -4,7 +4,7 @@ Live events from your agents' computers in an Android app. Kotlin, on OkHttp and
 
 ```kotlin
 dependencies {
-    implementation("com.useshoal:shoal-android:0.3.7")
+    implementation("com.useshoal:shoal-android:0.3.8")
 }
 ```
 

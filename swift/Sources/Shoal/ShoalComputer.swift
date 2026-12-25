@@ -127,7 +127,7 @@ public final class ShoalComputer: @unchecked Sendable {
             var req = URLRequest(url: url)
             req.httpMethod = method
             req.setValue("Bearer \(s.token)", forHTTPHeaderField: "Authorization")
-            req.setValue("shoal-swift/0.3.7", forHTTPHeaderField: "User-Agent")
+            req.setValue("shoal-swift/0.3.8", forHTTPHeaderField: "User-Agent")
             if let bytes {
                 req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
                 req.httpBody = bytes

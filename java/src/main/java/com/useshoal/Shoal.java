@@ -17,7 +17,7 @@ import java.util.Map;
  * No dependencies beyond the JDK (17 or later). Safe to share between threads.
  */
 public final class Shoal {
-    public static final String VERSION = "0.3.7";
+    public static final String VERSION = "0.3.8";
     public static final String DEFAULT_BASE_URL = "https://dev.useshoal.com/api/v1";
 
     private final Transport t;
