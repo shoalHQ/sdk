@@ -238,5 +238,15 @@ check(str_contains($st->streams[0][0], 'after=0') && in_array('Accept: text/even
 check(str_contains($st->streams[1][0], 'after=3'), 'stream picks up after the cap');
 check(Transport::frame(': only a comment') === null, 'a comment frame is skipped');
 
+// The browser: status, an action, a screenshot's bytes
+$bt = new StubTransport([
+    'POST /computers' => [200, $pc],
+    'GET /computers/a1/browser' => [200, ['state' => 'running', 'tabs' => 1, 'controller' => 'agent']],
+    'POST /computers/a1/browser/actions' => [200, ['format' => 'png', 'data' => base64_encode('PNG!'), 'bytes' => 8]],
+]);
+$b = (new Shoal('sk_test', transport: $bt))->computer('a1')->browser();
+check($b->status()['controller'] === 'agent', 'browser status');
+check($b->screenshot() === 'PNG!', 'browser screenshot bytes');
+
 echo $failures === 0 ? "all tests passed\n" : "$failures failed\n";
 exit($failures === 0 ? 0 : 1);

@@ -56,6 +56,18 @@ for await (const e of run.stream())
 console.log(run.state); // refreshed when the stream ends
 ```
 
+## The browser
+
+Drive the computer's browser from your code, with the same actions Shoal's agent has: `act(action, …)` runs any of them, and the common ones have their own methods. A stopped browser starts for an action.
+
+```ts
+await pc.browser.goto("https://news.ycombinator.com");
+const page = await pc.browser.snapshot(); // the page as text, with refs
+await pc.browser.click({ text: "new" });
+const png = await pc.browser.screenshot();
+const link = await pc.browser.liveView("view"); // for a person to watch
+```
+
 ## Live events
 
 One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.

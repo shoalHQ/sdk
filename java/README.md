@@ -73,6 +73,18 @@ run.stream(e -> {
 });
 ```
 
+## The browser
+
+Drive the computer's browser from your code, with the same actions Shoal's agent has: `act(action, …)` runs any of them, and the common ones have their own methods. A stopped browser starts for an action.
+
+```java
+Browser b = pc.browser();
+b.navigate("https://news.ycombinator.com");
+var page = b.snapshot(); // the page as text, with refs
+b.click(Map.of("text", "new"));
+byte[] png = b.screenshot(false);
+```
+
 ## Live events
 
 One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.

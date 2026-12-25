@@ -77,6 +77,10 @@ const pc = useShoalComputer("agent-0042", getSession, { fetch });
 const { steps, draft } = useAgentRun(pc);
 ```
 
+### The browser
+
+`pc.browser.status()` and `pc.browser.liveView("control")` show the browser and give the person a link to watch the agent, or take over for a login. Actions in the browser stay with your backend's key.
+
 ### Events only
 
 If the app only shows activity, your backend can hand it stream links instead (`shoal.streamLink({ agentId })`).

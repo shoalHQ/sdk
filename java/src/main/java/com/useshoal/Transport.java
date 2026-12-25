@@ -31,26 +31,32 @@ class Transport {
 
     Object request(String method, String path, Object body, Map<String, Object> query, Boolean retry) {
         byte[] payload = body == null ? null : Json.stringify(body).getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        return send(method, path, payload, "application/json", query, retry, false);
+        return send(method, path, payload, "application/json", query, retry, false, timeout);
+    }
+
+    /** A request with its own timeout, in place of the client's: a browser action may wait on the page. */
+    Object request(String method, String path, Object body, Duration within) {
+        byte[] payload = body == null ? null : Json.stringify(body).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return send(method, path, payload, "application/json", null, false, false, within);
     }
 
     /** Sends bytes as the body, for an upload; the answer is parsed as JSON. */
     Object bytes(String method, String path, byte[] data, Map<String, Object> query) {
-        return send(method, path, data, "application/octet-stream", query, null, false);
+        return send(method, path, data, "application/octet-stream", query, null, false, timeout);
     }
 
     /** The answer's body as bytes, for a download. */
     byte[] raw(String method, String path, Map<String, Object> query) {
-        return (byte[]) send(method, path, null, null, query, null, true);
+        return (byte[]) send(method, path, null, null, query, null, true, timeout);
     }
 
-    private Object send(String method, String path, byte[] payload, String type, Map<String, Object> query, Boolean retry, boolean raw) {
+    private Object send(String method, String path, byte[] payload, String type, Map<String, Object> query, Boolean retry, boolean raw, Duration within) {
         boolean safe = retry != null ? retry : Set.of("GET", "PUT", "DELETE").contains(method);
         int attempts = safe ? maxRetries + 1 : 1;
         String url = base + path + queryString(query);
         for (int attempt = 0; ; attempt++) {
             HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(timeout)
+                    .timeout(within)
                     .header("Authorization", "Bearer " + apiKey)
                     .header("User-Agent", "shoal-java/" + Shoal.VERSION);
             if (payload != null) b.header("Content-Type", type);

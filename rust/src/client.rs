@@ -28,6 +28,19 @@ impl Transport {
         query: &[(&str, String)],
         retry: Option<bool>,
     ) -> Result<T> {
+        self.request_within(method, path, body, query, retry, None).await
+    }
+
+    /// A request whose timeout replaces the client's when `within` is set: a browser action may wait on the page.
+    pub(crate) async fn request_within<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+        query: &[(&str, String)],
+        retry: Option<bool>,
+        within: Option<Duration>,
+    ) -> Result<T> {
         let safe = retry.unwrap_or(matches!(method, Method::GET | Method::PUT | Method::DELETE));
         let attempts = if safe { self.0.max_retries + 1 } else { 1 };
         let url = format!("{}{}", self.0.base, path);
@@ -43,6 +56,9 @@ impl Transport {
                 .header("User-Agent", format!("shoal-rust/{VERSION}"));
             if let Some(b) = body {
                 req = req.json(b);
+            }
+            if let Some(t) = within {
+                req = req.timeout(t);
             }
             let res = match req.send().await {
                 Ok(r) => r,

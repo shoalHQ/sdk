@@ -17,7 +17,21 @@ class Transport
     ) {}
 
     /** $bytes is sent as the body in place of JSON; with $raw the answer's body comes back as it is, not parsed. */
-    public function request(string $method, string $path, mixed $body = null, array $query = [], ?bool $retry = null, ?string $bytes = null, bool $raw = false): mixed
+    /** This request's timeout in seconds, in place of the client's (a browser action may wait on the page). */
+    protected ?float $callTimeout = null;
+
+    public function request(string $method, string $path, mixed $body = null, array $query = [], ?bool $retry = null, ?string $bytes = null, bool $raw = false, ?float $timeout = null): mixed
+    {
+        $before = $this->callTimeout;
+        $this->callTimeout = $timeout;
+        try {
+            return $this->requestOnce($method, $path, $body, $query, $retry, $bytes, $raw);
+        } finally {
+            $this->callTimeout = $before;
+        }
+    }
+
+    private function requestOnce(string $method, string $path, mixed $body, array $query, ?bool $retry, ?string $bytes, bool $raw): mixed
     {
         $safe = $retry ?? in_array($method, ['GET', 'PUT', 'DELETE'], true);
         $attempts = $safe ? $this->maxRetries + 1 : 1;
@@ -73,7 +87,7 @@ class Transport
             CURLOPT_CUSTOMREQUEST => $method,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_TIMEOUT_MS => (int) ($this->timeout * 1000),
+            CURLOPT_TIMEOUT_MS => (int) (($this->callTimeout ?? $this->timeout) * 1000),
             CURLOPT_CONNECTTIMEOUT_MS => (int) (min($this->timeout, 10) * 1000),
         ]);
         if ($payload !== null) {

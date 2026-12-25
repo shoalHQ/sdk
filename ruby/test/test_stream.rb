@@ -82,3 +82,26 @@ class StreamTest < Minitest::Test
     srv&.close
   end
 end
+
+class BrowserTest < Minitest::Test
+  def test_browser
+    acts = []
+    srv = TinyServer.new do |req|
+      if req[:target].end_with?("/browser")
+        [200, "application/json", JSON.generate({ state: "running", tabs: 1, controller: "agent" })]
+      elsif req[:target].include?("/browser/actions")
+        acts << req[:target]
+        [200, "application/json", JSON.generate({ format: "png", data: ["PNG!"].pack("m0"), bytes: 8 })]
+      else
+        [200, "application/json", JSON.generate({ id: "cmp_1", agent_id: "a1" })]
+      end
+    end
+    c = Shoal::Client.new(api_key: "sk_test", base_url: "http://127.0.0.1:#{srv.port}/api/v1", max_retries: 0)
+    b = c.computer("a1").browser
+    assert_equal "agent", b.status["controller"]
+    assert_equal "PNG!", b.screenshot
+    assert_equal 1, acts.size
+  ensure
+    srv&.close
+  end
+end

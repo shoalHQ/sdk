@@ -170,6 +170,23 @@ public final class ShoalComputer: @unchecked Sendable {
         }
     }
 
+    /// The computer's browser: see it, and hand the person its live view, to watch the agent or take over for a login.
+    public var browser: Browser { Browser(computer: self) }
+
+    public struct Browser: Sendable {
+        let computer: ShoalComputer
+
+        /// `{state, tabs, controller ("agent" or "person"), ...}`.
+        public func status() async throws -> JSONValue {
+            try await computer.call("GET", computer.path + "/browser")
+        }
+
+        /// A link to open for 10 minutes: `"view"` to watch, `"control"` to take over. `{url, mode, expires_at}`.
+        public func liveView(mode: String = "view") async throws -> JSONValue {
+            try await computer.call("POST", computer.path + "/browser/live_view", body: ["mode": .string(mode)])
+        }
+    }
+
     /// Shoal's agent loop on one computer.
     public struct Agent: Sendable {
         let computer: ShoalComputer

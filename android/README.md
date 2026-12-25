@@ -59,6 +59,10 @@ run.stream().collect { e ->
 }
 ```
 
+## The browser
+
+`pc.browser.status()` and `pc.browser.liveView("control")` show the browser and give the person a link to watch the agent, or take over for a login. Actions in the browser stay with your backend's key.
+
 ## Events only
 
 If the app only shows activity, your backend can hand it stream links instead (`stream_link`), which last a minute

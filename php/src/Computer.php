@@ -54,6 +54,12 @@ class Computer
     }
 
     /** This computer's files: upload($path, $data) and download($path). */
+    /** This computer's browser: status(), start(), stop(), liveView(), act($action, $fields) and shortcuts. */
+    public function browser(): Browser
+    {
+        return new Browser($this->t, $this->path() . '/browser');
+    }
+
     public function files(): Files
     {
         return new Files($this->t, $this->path() . '/files');

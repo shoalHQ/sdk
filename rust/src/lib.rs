@@ -9,12 +9,14 @@
 //! ```
 
 mod agent;
+mod browser;
 mod callbacks;
 mod client;
 mod error;
 mod stream;
 
 pub use agent::{Agent, Run, RunStream, StreamEvent};
+pub use browser::Browser;
 
 /// The events meant for a person, as an app shows them. A stream link for an app carries only these.
 pub const APP_EVENTS: [&str; 6] = ["agent.said", "agent.question", "agent.needs_approval", "agent.answered", "agent.failed", "agent.sent"];
@@ -257,6 +259,11 @@ impl Computer {
     /// This computer's files: upload and download.
     pub fn files(&self) -> Files {
         Files { t: self.t.clone(), path: format!("{}/files", self.path()) }
+    }
+
+    /// This computer's browser: status, start, stop, live_view, act(action, fields) and shortcuts.
+    pub fn browser(&self) -> Browser {
+        Browser { t: self.t.clone(), path: format!("{}/browser", self.path()) }
     }
 
     /// The agent Shoal runs on this computer: its settings, skills and runs.

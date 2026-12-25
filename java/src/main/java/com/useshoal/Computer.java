@@ -39,6 +39,9 @@ public final class Computer {
     /** This computer's files: upload(path, data) and download(path). */
     public ComputerFiles files() { return new ComputerFiles(t, path() + "/files"); }
 
+    /** This computer's browser: status(), start(), stop(), liveView(mode), act(action, fields) and shortcuts. */
+    public Browser browser() { return new Browser(t, path() + "/browser"); }
+
     /** The agent Shoal runs on this computer: its settings, skills and runs. */
     public Agent agent() { return new Agent(t, path()); }
 

@@ -72,6 +72,18 @@ foreach ($run->stream() as $e) {
 }
 ```
 
+## The browser
+
+Drive the computer's browser from your code, with the same actions Shoal's agent has: `act(action, …)` runs any of them, and the common ones have their own methods. A stopped browser starts for an action.
+
+```php
+$b = $pc->browser();
+$b->goto('https://news.ycombinator.com');
+$page = $b->snapshot(); // the page as text, with refs
+$b->click(['text' => 'new']);
+$png = $b->screenshot();
+```
+
 ## Live events
 
 One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.

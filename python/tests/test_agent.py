@@ -239,3 +239,39 @@ async def test_stream_error_is_raised():
     from shoal import Run, ShoalError
     with pytest.raises(ShoalError):
         [e async for e in Run._from(pc.agent, {"id": "r1", "state": "running"}).stream()]
+
+
+async def test_browser():
+    import base64 as b64
+    seen = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content) if req.content else None
+        seen.append((req.method, req.url.path, body))
+        if req.url.path.endswith("/browser"):
+            return httpx.Response(200, json={"state": "running", "tabs": 1, "controller": "agent"})
+        if req.url.path.endswith("/browser/actions"):
+            if body["action"] == "screenshot":
+                return httpx.Response(200, json={"format": "png", "data": b64.b64encode(b"PNG!").decode(), "bytes": 8})
+            if body["action"] == "click" and body.get("ref") == "e9":
+                return httpx.Response(409, json={"error": {"code": "stale_ref", "message": "ref e9 is gone", "hint": "snapshot again"}})
+            return httpx.Response(200, json={"ok": True, "url": "https://example.com/"})
+        if req.url.path.endswith("/browser/live_view"):
+            return httpx.Response(200, json={"url": "https://x/view", "mode": body["mode"], "expires_at": None})
+        return httpx.Response(200, json=PC)
+
+    shoal = Shoal("sk_test", base_url="https://x.test/api/v1", http_client=httpx.AsyncClient(transport=httpx.MockTransport(handle)), max_retries=0)
+    pc = await shoal.computer("a1")
+    assert (await pc.browser.status())["controller"] == "agent"
+    await pc.browser.goto("https://example.com")
+    await pc.browser.type("hello", ref="e3", submit=True)
+    assert await pc.browser.screenshot() == b"PNG!"
+    assert (await pc.browser.live_view("control"))["mode"] == "control"
+    from shoal import ShoalError
+    with pytest.raises(ShoalError) as e:
+        await pc.browser.click(ref="e9")
+    assert "gone" in str(e.value)
+    acts = [b for m, p, b in seen if p.endswith("/actions")]
+    assert acts[0] == {"action": "navigate", "url": "https://example.com"}
+    assert acts[1] == {"action": "type", "value": "hello", "submit": True, "ref": "e3"}
+    assert acts[2] == {"action": "screenshot", "full": False, "format": "png"}

@@ -293,6 +293,18 @@ class ShoalComputer(
         suspend fun upload(path: String, data: ByteArray): JSONObject = call("PUT", this@ShoalComputer.path + "/files", null, "?path=${enc(path)}", data)
     }
 
+    /** The computer's browser: see it, and hand the person its live view, to watch the agent or take over for a login. */
+    val browser = Browser()
+
+    inner class Browser internal constructor() {
+        /** `{state, tabs, controller ("agent" or "person"), ...}`. */
+        suspend fun status(): JSONObject = call("GET", this@ShoalComputer.path + "/browser", null)
+
+        /** A link to open for 10 minutes: [mode] "view" to watch, "control" to take over. `{url, mode, expires_at}`. */
+        suspend fun liveView(mode: String = "view"): JSONObject =
+            call("POST", this@ShoalComputer.path + "/browser/live_view", JSONObject().put("mode", mode))
+    }
+
     private companion object {
         val JSON = "application/json".toMediaType()
         val OCTETS = "application/octet-stream".toMediaType()

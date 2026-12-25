@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json as _json
 import os
 import random
@@ -36,8 +37,11 @@ class _Transport:
         self.http = http or httpx.AsyncClient(timeout=timeout)
 
     async def request(self, method: str, path: str, *, json: Any = None, params: dict[str, Any] | None = None, retry: bool | None = None,
-                      content: bytes | None = None, raw: bool = False) -> Any:
-        """`content` sends bytes as the body; `raw` returns the answer's bytes instead of parsing JSON."""
+                      content: bytes | None = None, raw: bool = False, timeout: float | None = None) -> Any:
+        """
+        `content` sends bytes as the body; `raw` returns the answer's bytes instead of parsing JSON; `timeout` replaces
+        the client's for this request (a browser action may wait on the page).
+        """
         # Reads, PUT and DELETE are safe to repeat, and so is getting a computer (it creates at most one).
         retry = method in ("GET", "PUT", "DELETE") if retry is None else retry
         attempts = self.max_retries + 1 if retry else 1
@@ -47,7 +51,8 @@ class _Transport:
         params = {k: v for k, v in (params or {}).items() if v is not None}
         for attempt in range(attempts):
             try:
-                res = await self.http.request(method, self.base_url + path, json=json, params=params, headers=headers, content=content)
+                extra: dict[str, Any] = {"timeout": timeout} if timeout is not None else {}
+                res = await self.http.request(method, self.base_url + path, json=json, params=params, headers=headers, content=content, **extra)
             except httpx.HTTPError as e:
                 if attempt + 1 < attempts:
                     await asyncio.sleep(_backoff(attempt))
@@ -163,6 +168,63 @@ class Files:
         return await self._t.request("GET", self._path, params={"path": path}, raw=True)
 
 
+# Just above the longest wait an action may hold for on the computer (wait_for, ask_human).
+_ACTION_TIMEOUT = 130.0
+
+
+class Browser:
+    """
+    A computer's browser, driven from your code: the same actions Shoal's agent has. Name an element by ``ref``
+    (from snapshot), ``text``, or ``x`` and ``y``. A stopped browser starts for an action.
+    """
+
+    def __init__(self, t: _Transport, path: str):
+        self._t = t
+        self._path = path
+
+    async def status(self) -> dict[str, Any]:
+        """{state, tabs, controller ("agent" or "person"), running_since, last_active_at, ...}."""
+        return await self._t.request("GET", self._path)
+
+    async def start(self) -> dict[str, Any]:
+        return await self._t.request("POST", f"{self._path}/start", json={})
+
+    async def stop(self) -> dict[str, Any]:
+        return await self._t.request("POST", f"{self._path}/stop", json={})
+
+    async def live_view(self, mode: Literal["view", "control"] = "view") -> dict[str, Any]:
+        """A link a person can open for 10 minutes, to watch or to take control: {url, mode, expires_at}."""
+        return await self._t.request("POST", f"{self._path}/live_view", json={"mode": mode})
+
+    async def act(self, action: str, **fields: Any) -> dict[str, Any]:
+        """One action, such as act("click", text="Sign in"), answered as the browser gives it."""
+        return await self._t.request("POST", f"{self._path}/actions", json={"action": action, **fields}, timeout=_ACTION_TIMEOUT)
+
+    async def goto(self, url: str, **fields: Any) -> dict[str, Any]:
+        return await self.act("navigate", url=url, **fields)
+
+    async def snapshot(self, **fields: Any) -> dict[str, Any]:
+        """The page as text, each control with a ref to act on."""
+        return await self.act("snapshot", **fields)
+
+    async def click(self, **target: Any) -> dict[str, Any]:
+        return await self.act("click", **target)
+
+    async def type(self, value: str, *, submit: bool = False, **target: Any) -> dict[str, Any]:
+        return await self.act("type", value=value, submit=submit, **target)
+
+    async def read_text(self, **fields: Any) -> dict[str, Any]:
+        return await self.act("read_text", **fields)
+
+    async def tabs(self) -> dict[str, Any]:
+        return await self.act("tabs")
+
+    async def screenshot(self, *, full: bool = False, format: Literal["png", "jpeg"] = "png") -> bytes:
+        """The page as an image's bytes."""
+        r = await self.act("screenshot", full=full, format=format)
+        return base64.b64decode(r.get("data") or "")
+
+
 class McpServers:
     """A computer's remote MCP servers: list() them, each with its last check, or set() the whole list."""
 
@@ -221,6 +283,11 @@ class Computer:
     def files(self) -> Files:
         """This computer's files: upload(path, data) and download(path)."""
         return Files(self._t, f"{self._path}/files")
+
+    @property
+    def browser(self) -> Browser:
+        """This computer's browser: status(), start(), stop(), live_view(), act(action, ...) and shortcuts."""
+        return Browser(self._t, f"{self._path}/browser")
 
     @property
     def mcp_servers(self) -> "McpServers":

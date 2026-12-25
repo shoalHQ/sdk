@@ -128,6 +128,8 @@ class Transport {
       bytes?: Uint8Array | ArrayBuffer | Blob;
       /** Answer with the body's bytes instead of parsing JSON. */
       raw?: boolean;
+      /** Replaces the client's timeout for this request, in ms: a browser action may wait on the page. */
+      timeoutMs?: number;
     } = {},
   ): Promise<T> {
     const retry = opts.retry ?? ["GET", "PUT", "DELETE"].includes(method);
@@ -156,7 +158,7 @@ class Transport {
                 : {}),
           },
           body: opts.body !== undefined ? JSON.stringify(opts.body) : (opts.bytes as BodyInit | undefined),
-          signal: AbortSignal.timeout(this.timeout),
+          signal: AbortSignal.timeout(opts.timeoutMs ?? this.timeout),
         });
       } catch (e) {
         if (attempt + 1 < attempts) {
@@ -438,6 +440,8 @@ export class Computer implements ComputerData {
   readonly mcpServers: McpServers;
   /** This computer's files: upload(path, data) and download(path). */
   readonly files: Files;
+  /** This computer's browser: status(), start(), stop(), liveView(), act(action, fields) and shortcuts. */
+  readonly browser: Browser;
 
   constructor(
     private readonly t: Transport,
@@ -449,6 +453,7 @@ export class Computer implements ComputerData {
     this.agent = new Agent(t, this.path);
     this.mcpServers = new McpServers(t, `${this.path}/mcp-servers`);
     this.files = new Files(t, `${this.path}/files`);
+    this.browser = new Browser(t, `${this.path}/browser`);
   }
 
   private get path() {
@@ -826,6 +831,88 @@ export class Files {
   }
   download(path: string) {
     return this.t.request<Uint8Array>("GET", this.path, { query: { path }, raw: true });
+  }
+}
+
+/** The browser as status() gives it. */
+export type BrowserStatus = {
+  state: "running" | "starting" | "stopping" | "stopped";
+  tabs: number;
+  controller: "agent" | "person";
+  running_since: string | null;
+  last_active_at: string | null;
+  idle_stop_minutes: number | null;
+  memory_bytes: number;
+  downloads_bytes: number;
+  saved_bytes: number;
+  [k: string]: unknown;
+};
+
+/** An element to act on: a ref from snapshot(), its text (nth, exact), or a point. */
+export type BrowserTarget = { ref?: string; text?: string; nth?: number; exact?: boolean; x?: number; y?: number; tab?: string };
+
+/** A link a person can open for 10 minutes, to watch the browser or take control of it. */
+export type LiveView = { url: string; mode: "view" | "control"; expires_at: string | null };
+
+/** What an app's session may do with the browser: see it, and hand a person the live view. */
+export class BrowserView {
+  constructor(
+    protected readonly t: Transport,
+    protected readonly path: string,
+  ) {
+    Object.defineProperty(this, "t", { enumerable: false });
+  }
+  /** Whether it runs, its tabs and who is in control. */
+  status() {
+    return this.t.request<BrowserStatus>("GET", this.path);
+  }
+  liveView(mode: "view" | "control" = "view") {
+    return this.t.request<LiveView>("POST", `${this.path}/live_view`, { body: { mode } });
+  }
+}
+
+/**
+ * A computer's browser, driven from your code: the same actions Shoal's agent has. A stopped browser starts for an
+ * action. Name an element by ref (from snapshot), text, or x and y.
+ */
+export class Browser extends BrowserView {
+  start() {
+    return this.t.request<{ state: string }>("POST", `${this.path}/start`, { body: {} });
+  }
+  stop() {
+    return this.t.request<{ state: string }>("POST", `${this.path}/stop`, { body: {} });
+  }
+  /** One action, such as act("click", { text: "Sign in" }), answered as the browser gives it. */
+  act<T = Record<string, unknown>>(action: string, fields: Record<string, unknown> = {}) {
+    // Just above the longest wait an action may hold for on the computer (wait_for, ask_human).
+    return this.t.request<T>("POST", `${this.path}/actions`, { body: { action, ...fields }, timeoutMs: 130_000 });
+  }
+  goto(url: string, fields: Record<string, unknown> = {}) {
+    return this.act("navigate", { url, ...fields });
+  }
+  /** The page as text, each control with a ref to act on. */
+  snapshot(fields: Record<string, unknown> = {}) {
+    return this.act("snapshot", fields);
+  }
+  click(target: BrowserTarget) {
+    return this.act("click", target);
+  }
+  type(value: string, target: BrowserTarget & { submit?: boolean }) {
+    return this.act("type", { value, ...target });
+  }
+  readText(fields: BrowserTarget & { max_chars?: number } = {}) {
+    return this.act("read_text", fields);
+  }
+  tabs() {
+    return this.act("tabs");
+  }
+  /** The page as an image's bytes. */
+  async screenshot(opts: { full?: boolean; format?: "png" | "jpeg" } = {}): Promise<Uint8Array> {
+    const r = await this.act<{ data?: string }>("screenshot", { full: opts.full ?? false, format: opts.format ?? "png" });
+    const bin = atob(r.data ?? "");
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
   }
 }
 
@@ -1252,6 +1339,8 @@ class SessionTransport extends Transport {
 export class AppComputer {
   readonly agent: Agent;
   /** Upload a file under uploads/ for the agent, such as a photo the person took. A session can't download. */
+  /** See the browser and hand a person its live view; actions stay with your backend. */
+  readonly browser: BrowserView;
   readonly files: Files;
   private t: SessionTransport;
 
@@ -1266,6 +1355,7 @@ export class AppComputer {
     this.t.WebSocket = opts.WebSocket ?? (globalThis as { WebSocket?: WebSocketClass }).WebSocket;
     this.agent = new Agent(this.t, `/computers/${encodeURIComponent(agentId)}`);
     this.files = new Files(this.t, `/computers/${encodeURIComponent(agentId)}/files`);
+    this.browser = new BrowserView(this.t, `/computers/${encodeURIComponent(agentId)}/browser`);
   }
 
   /** The computer's fields (without its long-lived keys). */

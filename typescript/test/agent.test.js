@@ -233,3 +233,34 @@ test("stream raises the server's refusal", async () => {
     for await (const _ of run.stream());
   });
 });
+
+test("browser: status, actions, screenshot and a refusal", async () => {
+  const acts = [];
+  const fetch = async (url, init) => {
+    const u = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : null;
+    const j = (v, status = 200) => new Response(JSON.stringify(v), { status });
+    if (u.pathname.endsWith("/browser")) return j({ state: "running", tabs: 1, controller: "agent" });
+    if (u.pathname.endsWith("/browser/actions")) {
+      acts.push(body);
+      if (body.action === "screenshot") return j({ format: "png", data: btoa("PNG!"), bytes: 8 });
+      if (body.ref === "e9") return j({ error: { code: "stale_ref", message: "ref e9 is gone", hint: "snapshot again" } }, 409);
+      return j({ ok: true });
+    }
+    if (u.pathname.endsWith("/browser/live_view")) return j({ url: "https://x/view", mode: body.mode, expires_at: null });
+    return j(PC);
+  };
+  const shoal = new Shoal({ apiKey: "sk_test", baseUrl: "https://x.test/api/v1", fetch, maxRetries: 0 });
+  const pc = await shoal.computer("a1");
+  assert.equal((await pc.browser.status()).controller, "agent");
+  await pc.browser.goto("https://example.com");
+  await pc.browser.type("hello", { ref: "e3", submit: true });
+  assert.equal(new TextDecoder().decode(await pc.browser.screenshot()), "PNG!");
+  assert.equal((await pc.browser.liveView("control")).mode, "control");
+  await assert.rejects(() => pc.browser.click({ ref: "e9" }), /gone/);
+  assert.deepEqual(acts.slice(0, 3), [
+    { action: "navigate", url: "https://example.com" },
+    { action: "type", value: "hello", ref: "e3", submit: true },
+    { action: "screenshot", full: false, format: "png" },
+  ]);
+});

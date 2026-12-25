@@ -22,6 +22,54 @@ module Shoal
 
   # One agent's computer. Get it with Client#computer.
   # A computer's files: upload bytes, download them. Upload an image, then hand it to the agent with run(files: [...]).
+  # A computer's browser, driven from your code: the same actions Shoal's agent has. Name an element by ref: (from
+  # snapshot), text:, or x: and y:. A stopped browser starts for an action.
+  class Browser
+    # Just above the longest wait an action may hold for on the computer (wait_for, ask_human).
+    ACTION_TIMEOUT = 130
+
+    def initialize(transport, base)
+      @t = transport
+      @base = base
+    end
+
+    # {state, tabs, controller ("agent" or "person"), running_since, last_active_at, ...}
+    def status
+      @t.request("GET", @base)
+    end
+
+    def start
+      @t.request("POST", "#{@base}/start", body: {})
+    end
+
+    def stop
+      @t.request("POST", "#{@base}/stop", body: {})
+    end
+
+    # A link a person can open for 10 minutes, to watch or to take control: {url, mode, expires_at}.
+    def live_view(mode = "view")
+      @t.request("POST", "#{@base}/live_view", body: { mode: mode })
+    end
+
+    # One action, such as act("click", text: "Sign in"), answered as the browser gives it.
+    def act(action, **fields)
+      @t.request("POST", "#{@base}/actions", body: { action: action, **fields }, timeout: ACTION_TIMEOUT)
+    end
+
+    def goto(url, **fields) = act("navigate", url: url, **fields)
+    # The page as text, each control with a ref to act on.
+    def snapshot(**fields) = act("snapshot", **fields)
+    def click(**target) = act("click", **target)
+    def type(value, submit: false, **target) = act("type", value: value, submit: submit, **target)
+    def read_text(**fields) = act("read_text", **fields)
+    def tabs = act("tabs")
+
+    # The page as an image's bytes.
+    def screenshot(full: false, format: "png")
+      act("screenshot", full: full, format: format)["data"].to_s.unpack1("m")
+    end
+  end
+
   class Files
     def initialize(transport, base)
       @t = transport
@@ -68,6 +116,11 @@ module Shoal
     # This computer's files: upload(path, data) and download(path).
     def files
       Files.new(@t, "#{path}/files")
+    end
+
+    # This computer's browser: status, start, stop, live_view, act(action, **fields) and shortcuts.
+    def browser
+      Browser.new(@t, "#{path}/browser")
     end
 
     # This computer's remote MCP servers, each with its last check. Code mode reaches them with mcp.tools() and

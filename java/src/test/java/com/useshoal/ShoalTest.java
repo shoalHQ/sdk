@@ -262,6 +262,41 @@ public final class ShoalTest {
             srv.stop(0);
         }
 
+        // The browser: status, an action, a screenshot's bytes, a refusal
+        {
+            List<String> acts = new java.util.ArrayList<>();
+            HttpServer srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            srv.createContext("/", ex -> {
+                String target = ex.getRequestURI().getPath();
+                String in = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                int status = 200;
+                String body;
+                if (target.endsWith("/browser")) body = "{\"state\":\"running\",\"tabs\":1,\"controller\":\"agent\"}";
+                else if (target.endsWith("/browser/actions")) {
+                    acts.add(in);
+                    if (in.contains("\"screenshot\"")) body = "{\"format\":\"png\",\"data\":\"" + java.util.Base64.getEncoder().encodeToString("PNG!".getBytes()) + "\",\"bytes\":8}";
+                    else if (in.contains("\"e9\"")) { status = 409; body = "{\"error\":{\"code\":\"stale_ref\",\"message\":\"ref e9 is gone\"}}"; }
+                    else body = "{\"ok\":true}";
+                } else body = "{\"id\":\"cmp_1\",\"agent_id\":\"a1\"}";
+                byte[] out = body.getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json");
+                ex.sendResponseHeaders(status, out.length);
+                ex.getResponseBody().write(out);
+                ex.close();
+            });
+            srv.start();
+            Shoal s = Shoal.builder().apiKey("sk_test").baseUrl("http://127.0.0.1:" + srv.getAddress().getPort() + "/api/v1").maxRetries(0).build();
+            Browser b = s.computer("a1").browser();
+            check("agent".equals(b.status().get("controller")), "browser status");
+            b.navigate("https://example.com");
+            check(new String(b.screenshot(false)).equals("PNG!"), "browser screenshot bytes");
+            boolean refused = false;
+            try { b.click(Map.of("ref", "e9")); } catch (ShoalException e) { refused = e.getMessage().contains("gone"); }
+            check(refused, "browser refusal");
+            check(acts.get(0).contains("\"navigate\"") && acts.get(0).contains("example.com"), "browser navigate body: " + acts);
+            srv.stop(0);
+        }
+
         System.out.println(failures == 0 ? "all tests passed" : failures + " failed");
         System.exit(failures == 0 ? 0 : 1);
     }

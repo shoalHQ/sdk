@@ -140,6 +140,8 @@ type request struct {
 	// bytes, when set, is sent as the body in place of JSON; rawOut, when set, receives the answer's bytes.
 	bytes  []byte
 	rawOut *[]byte
+	// long, when set, replaces the client's timeout: a browser action may wait on the page.
+	long time.Duration
 }
 
 // do sends a request and decodes a JSON answer into out (when out is not nil).
@@ -180,7 +182,13 @@ func (c *Client) do(ctx context.Context, r request, out any) error {
 		if payload != nil {
 			req.Header.Set("Content-Type", contentType)
 		}
-		res, err := c.http.Do(req)
+		h := c.http
+		if r.long > 0 {
+			hc := *c.http
+			hc.Timeout = r.long
+			h = &hc
+		}
+		res, err := h.Do(req)
 		if err != nil {
 			if attempt+1 < attempts && ctx.Err() == nil {
 				if sleepCtx(ctx, backoff(attempt)) == nil {

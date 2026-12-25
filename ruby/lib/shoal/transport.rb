@@ -13,7 +13,8 @@ module Shoal
     end
 
     # bytes: a String sent as the body in place of JSON. raw: answer with the body as it is, not parsed.
-    def request(method, path, body: nil, query: nil, retry_safe: nil, bytes: nil, raw: false)
+    # timeout: replaces the client's for this request (a browser action may wait on the page).
+    def request(method, path, body: nil, query: nil, retry_safe: nil, bytes: nil, raw: false, timeout: nil)
       retry_safe = %w[GET PUT DELETE].include?(method) if retry_safe.nil?
       attempts = retry_safe ? @max_retries + 1 : 1
       uri = URI("#{@base}#{path}")
@@ -22,7 +23,7 @@ module Shoal
       attempt = 0
       loop do
         begin
-          res = send_once(method, uri, body, bytes)
+          res = timeout ? send_once(method, uri, body, bytes, timeout) : send_once(method, uri, body, bytes)
         rescue Timeout::Error, SystemCallError, IOError, OpenSSL::SSL::SSLError, SocketError => e
           attempt += 1
           if attempt < attempts
@@ -114,11 +115,11 @@ module Shoal
 
     private
 
-    def send_once(method, uri, body, bytes = nil)
+    def send_once(method, uri, body, bytes = nil, timeout = nil)
       http = Net::HTTP.new(uri.host, uri.port)
       http.use_ssl = uri.scheme == "https"
       http.open_timeout = @timeout
-      http.read_timeout = @timeout
+      http.read_timeout = timeout || @timeout
       req = Net::HTTPGenericRequest.new(method, !body.nil? || !bytes.nil?, true, uri.request_uri)
       req["Authorization"] = "Bearer #{@api_key}"
       req["User-Agent"] = "shoal-ruby/#{VERSION}"

@@ -64,6 +64,18 @@ err = run.Stream(ctx, 0, func(e shoal.StreamEvent) error {
 })
 ```
 
+## The browser
+
+Drive the computer's browser from your code, with the same actions Shoal's agent has: `act(action, …)` runs any of them, and the common ones have their own methods. A stopped browser starts for an action.
+
+```go
+b := pc.Browser()
+_, err = b.Goto(ctx, "https://news.ycombinator.com")
+page, err := b.Snapshot(ctx) // the page as text, with refs
+_, err = b.Click(ctx, map[string]any{"text": "new"})
+png, err := b.Screenshot(ctx, false)
+```
+
 ## Live events
 
 One WebSocket, kept open by the SDK: it pings, reconnects, and picks up after the last event it received.
