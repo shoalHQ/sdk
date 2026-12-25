@@ -45,7 +45,7 @@ internal suspend fun ShoalComputer.sse(p: String, after: Long, onFrame: suspend 
         val req = Request.Builder()
             .url("${baseUrlForStream()}$p?after=$after")
             .header("Authorization", "Bearer ${s.token}")
-            .header("User-Agent", "shoal-android/0.3.9")
+            .header("User-Agent", "shoal-android/0.3.10")
             .header("Accept", "text/event-stream")
             .header("Last-Event-ID", after.toString())
             .build()

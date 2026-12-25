@@ -35,7 +35,7 @@ extension ShoalComputer {
             guard let url = URL(string: baseURL + p + "?after=\(after)") else { throw URLError(.badURL) }
             var req = URLRequest(url: url)
             req.setValue("Bearer \(s.token)", forHTTPHeaderField: "Authorization")
-            req.setValue("shoal-swift/0.3.9", forHTTPHeaderField: "User-Agent")
+            req.setValue("shoal-swift/0.3.10", forHTTPHeaderField: "User-Agent")
             req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
             req.setValue(String(after), forHTTPHeaderField: "Last-Event-ID")
             // A stream lasts as long as the run (the server ends it within ten minutes and sends a comment every 15 s).
