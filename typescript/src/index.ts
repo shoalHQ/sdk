@@ -7,7 +7,7 @@
  * No dependencies; works wherever fetch and Web Crypto exist (Node 18+, Bun, Deno, Workers).
  */
 
-export const VERSION = "0.3.8";
+export const VERSION = "0.3.9";
 const DEFAULT_BASE_URL = "https://dev.useshoal.com/api/v1";
 
 
