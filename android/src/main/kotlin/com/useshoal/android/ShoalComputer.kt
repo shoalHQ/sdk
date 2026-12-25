@@ -300,9 +300,20 @@ class ShoalComputer(
         /** `{state, tabs, controller ("agent" or "person"), ...}`. */
         suspend fun status(): JSONObject = call("GET", this@ShoalComputer.path + "/browser", null)
 
-        /** A link to open for 10 minutes: [mode] "view" to watch, "control" to take over. `{url, mode, expires_at}`. */
-        suspend fun liveView(mode: String = "view"): JSONObject =
-            call("POST", this@ShoalComputer.path + "/browser/live_view", JSONObject().put("mode", mode))
+        /**
+         * A page to open or embed in a WebView for 10 minutes: [mode] "view" to watch, "control" to take over.
+         * `{url, socket_url, token, mode, expires_at, viewport, restarted}`. A [viewport] (`{width, height, mobile}`) sets
+         * the browser's window and restarts the browser when it changes.
+         */
+        suspend fun liveView(mode: String = "view", viewport: JSONObject? = null): JSONObject {
+            val body = JSONObject().put("mode", mode)
+            if (viewport != null) body.put("viewport", viewport)
+            return call("POST", this@ShoalComputer.path + "/browser/live_view", body)
+        }
+
+        /** The open tabs: `{tabs: [{tab, url, title}]}`. Driving the browser while in control goes through the live view page. */
+        suspend fun tabs(): JSONObject =
+            call("POST", this@ShoalComputer.path + "/browser/actions", JSONObject().put("action", "tabs"))
     }
 
     private companion object {

@@ -37,10 +37,21 @@ public final class Browser {
         return (Map<String, Object>) t.request("POST", path + "/stop", Map.of(), null, null);
     }
 
-    /** A link a person can open for 10 minutes, to watch ("view") or take control ("control"): { url, mode, expires_at }. */
-    @SuppressWarnings("unchecked")
+    /** A page a person can open or embed for 10 minutes, to watch ("view") or take control ("control"). */
     public Map<String, Object> liveView(String mode) {
-        return (Map<String, Object>) t.request("POST", path + "/live_view", Map.of("mode", mode), null, null);
+        return liveView(mode, null);
+    }
+
+    /**
+     * The same, setting the browser's window: { width, height, mobile?, touch?, scale? }; a new viewport restarts the
+     * browser. Answers { url, socket_url, token, mode, expires_at, viewport, restarted }.
+     */
+    @SuppressWarnings("unchecked")
+    public Map<String, Object> liveView(String mode, Map<String, ?> viewport) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("mode", mode);
+        if (viewport != null) body.put("viewport", viewport);
+        return (Map<String, Object>) t.request("POST", path + "/live_view", body, null, null);
     }
 
     /** One action, such as act("click", Map.of("text", "Sign in")), answered as the browser gives it. */

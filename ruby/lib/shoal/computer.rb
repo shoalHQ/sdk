@@ -46,9 +46,12 @@ module Shoal
       @t.request("POST", "#{@base}/stop", body: {})
     end
 
-    # A link a person can open for 10 minutes, to watch or to take control: {url, mode, expires_at}.
-    def live_view(mode = "view")
-      @t.request("POST", "#{@base}/live_view", body: { mode: mode })
+    # A page a person can open or embed for 10 minutes, to watch or to take control: {url, socket_url, token, mode,
+    # expires_at, viewport, restarted}. viewport: {width:, height:, mobile:, touch:, scale:} restarts the browser when it changes.
+    def live_view(mode = "view", viewport: nil)
+      body = { mode: mode }
+      body[:viewport] = viewport if viewport
+      @t.request("POST", "#{@base}/live_view", body: body)
     end
 
     # One action, such as act("click", text: "Sign in"), answered as the browser gives it.

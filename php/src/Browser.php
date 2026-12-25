@@ -33,10 +33,18 @@ final class Browser
         return $this->t->request('POST', $this->path . '/stop', new \stdClass());
     }
 
-    /** A link a person can open for 10 minutes, to watch or to take control: ['url', 'mode', 'expires_at']. */
-    public function liveView(string $mode = 'view'): array
+    /**
+     * A page a person can open or embed for 10 minutes, to watch or to take control: ['url', 'socket_url', 'token',
+     * 'mode', 'expires_at', 'viewport', 'restarted']. $viewport (width, height, mobile?, touch?, scale?) restarts the
+     * browser when it changes.
+     */
+    public function liveView(string $mode = 'view', ?array $viewport = null): array
     {
-        return $this->t->request('POST', $this->path . '/live_view', ['mode' => $mode]);
+        $body = ['mode' => $mode];
+        if ($viewport !== null) {
+            $body['viewport'] = $viewport;
+        }
+        return $this->t->request('POST', $this->path . '/live_view', $body);
     }
 
     /** One action, such as act('click', ['text' => 'Sign in']), answered as the browser gives it. */

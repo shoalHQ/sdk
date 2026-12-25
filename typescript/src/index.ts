@@ -851,8 +851,23 @@ export type BrowserStatus = {
 /** An element to act on: a ref from snapshot(), its text (nth, exact), or a point. */
 export type BrowserTarget = { ref?: string; text?: string; nth?: number; exact?: boolean; x?: number; y?: number; tab?: string };
 
-/** A link a person can open for 10 minutes, to watch the browser or take control of it. */
-export type LiveView = { url: string; mode: "view" | "control"; expires_at: string | null };
+/** The browser's window: a phone's with mobile (touch and a 2× scale by default). */
+export type Viewport = { width: number; height: number; mobile?: boolean; touch?: boolean; scale?: number };
+
+/**
+ * A page a person can open or embed for 10 minutes, to watch the browser or take control of it. url carries the token in
+ * its #fragment; socket_url is the live view WebSocket, for apps that draw it themselves with token.
+ */
+export type LiveView = {
+  url: string;
+  socket_url: string;
+  token: string;
+  mode: "view" | "control";
+  expires_at: string | null;
+  viewport: Viewport | null;
+  /** The browser restarted for a new viewport. */
+  restarted: boolean;
+};
 
 /** What an app's session may do with the browser: see it, and hand a person the live view. */
 export class BrowserView {
@@ -866,8 +881,13 @@ export class BrowserView {
   status() {
     return this.t.request<BrowserStatus>("GET", this.path);
   }
-  liveView(mode: "view" | "control" = "view") {
-    return this.t.request<LiveView>("POST", `${this.path}/live_view`, { body: { mode } });
+  /** A viewport sets the browser's window (a phone's with mobile) and restarts the browser when it changes. */
+  liveView(mode: "view" | "control" = "view", opts: { viewport?: Viewport } = {}) {
+    return this.t.request<LiveView>("POST", `${this.path}/live_view`, { body: { mode, ...(opts.viewport ? { viewport: opts.viewport } : {}) } });
+  }
+  /** The open tabs. An app's session may read them; driving the browser while in control goes through the live view page. */
+  tabs() {
+    return this.t.request<{ tabs: { tab: string; url: string; title: string }[] }>("POST", `${this.path}/actions`, { body: { action: "tabs" }, timeoutMs: 130_000 });
   }
 }
 
@@ -902,9 +922,6 @@ export class Browser extends BrowserView {
   }
   readText(fields: BrowserTarget & { max_chars?: number } = {}) {
     return this.act("read_text", fields);
-  }
-  tabs() {
-    return this.act("tabs");
   }
   /** The page as an image's bytes. */
   async screenshot(opts: { full?: boolean; format?: "png" | "jpeg" } = {}): Promise<Uint8Array> {

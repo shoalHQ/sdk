@@ -181,9 +181,18 @@ public final class ShoalComputer: @unchecked Sendable {
             try await computer.call("GET", computer.path + "/browser")
         }
 
-        /// A link to open for 10 minutes: `"view"` to watch, `"control"` to take over. `{url, mode, expires_at}`.
-        public func liveView(mode: String = "view") async throws -> JSONValue {
-            try await computer.call("POST", computer.path + "/browser/live_view", body: ["mode": .string(mode)])
+        /// A page to open or embed in a `WKWebView` for 10 minutes: `"view"` to watch, `"control"` to take over.
+        /// `{url, socket_url, token, mode, expires_at, viewport, restarted}`. A viewport (`["width": 390, "height": 844,
+        /// "mobile": true]`) sets the browser's window and restarts the browser when it changes.
+        public func liveView(mode: String = "view", viewport: [String: JSONValue]? = nil) async throws -> JSONValue {
+            var body: [String: JSONValue] = ["mode": .string(mode)]
+            if let viewport { body["viewport"] = .object(viewport) }
+            return try await computer.call("POST", computer.path + "/browser/live_view", body: body)
+        }
+
+        /// The open tabs: `{tabs: [{tab, url, title}]}`. Driving the browser while in control goes through the live view page.
+        public func tabs() async throws -> JSONValue {
+            try await computer.call("POST", computer.path + "/browser/actions", body: ["action": .string("tabs")])
         }
     }
 

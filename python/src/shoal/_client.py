@@ -192,9 +192,16 @@ class Browser:
     async def stop(self) -> dict[str, Any]:
         return await self._t.request("POST", f"{self._path}/stop", json={})
 
-    async def live_view(self, mode: Literal["view", "control"] = "view") -> dict[str, Any]:
-        """A link a person can open for 10 minutes, to watch or to take control: {url, mode, expires_at}."""
-        return await self._t.request("POST", f"{self._path}/live_view", json={"mode": mode})
+    async def live_view(self, mode: Literal["view", "control"] = "view", *, viewport: dict[str, Any] | None = None) -> dict[str, Any]:
+        """
+        A page a person can open or embed for 10 minutes, to watch or to take control: {url, socket_url, token, mode,
+        expires_at, viewport, restarted}. viewport ({width, height, mobile?, touch?, scale?}) sets the browser's window,
+        a phone's with mobile, and restarts the browser when it changes.
+        """
+        body: dict[str, Any] = {"mode": mode}
+        if viewport is not None:
+            body["viewport"] = viewport
+        return await self._t.request("POST", f"{self._path}/live_view", json=body)
 
     async def act(self, action: str, **fields: Any) -> dict[str, Any]:
         """One action, such as act("click", text="Sign in"), answered as the browser gives it."""

@@ -26,11 +26,25 @@ type BrowserStatus struct {
 	SavedBytes     int64   `json:"saved_bytes"`
 }
 
-// LiveView is a link a person can open for 10 minutes, to watch the browser or take control of it.
+// LiveView is a page a person can open or embed for 10 minutes, to watch the browser or take control of it. URL carries
+// the token in its #fragment; SocketURL is the live view WebSocket, for apps that draw it themselves with Token.
 type LiveView struct {
-	URL       string  `json:"url"`
-	Mode      string  `json:"mode"`
-	ExpiresAt *string `json:"expires_at"`
+	URL       string    `json:"url"`
+	SocketURL string    `json:"socket_url"`
+	Token     string    `json:"token"`
+	Mode      string    `json:"mode"`
+	ExpiresAt *string   `json:"expires_at"`
+	Viewport  *Viewport `json:"viewport"`
+	Restarted bool      `json:"restarted"`
+}
+
+// Viewport is the browser's window: a phone's with Mobile (touch and a 2x scale by default).
+type Viewport struct {
+	Width  int      `json:"width"`
+	Height int      `json:"height"`
+	Mobile bool     `json:"mobile,omitempty"`
+	Touch  *bool    `json:"touch,omitempty"`
+	Scale  *float64 `json:"scale,omitempty"`
 }
 
 // actionTimeout is just above the longest wait an action may hold for on the computer.
@@ -53,11 +67,20 @@ func (b *Browser) Stop(ctx context.Context) error {
 
 // LiveView makes a link for a person: mode "view" or "control".
 func (b *Browser) LiveView(ctx context.Context, mode string) (*LiveView, error) {
+	return b.LiveViewWith(ctx, mode, nil)
+}
+
+// LiveViewWith also sets the browser's window; a new viewport restarts the browser.
+func (b *Browser) LiveViewWith(ctx context.Context, mode string, viewport *Viewport) (*LiveView, error) {
 	if mode == "" {
 		mode = "view"
 	}
+	body := map[string]any{"mode": mode}
+	if viewport != nil {
+		body["viewport"] = viewport
+	}
 	out := &LiveView{}
-	return out, b.c.do(ctx, request{method: "POST", path: b.path + "/live_view", body: map[string]any{"mode": mode}}, out)
+	return out, b.c.do(ctx, request{method: "POST", path: b.path + "/live_view", body: body}, out)
 }
 
 // Act runs one action, such as Act(ctx, "click", map[string]any{"text": "Sign in"}), answered as the browser gives it.

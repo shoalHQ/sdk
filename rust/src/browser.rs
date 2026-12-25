@@ -31,9 +31,19 @@ impl Browser {
         self.t.request(Method::POST, &format!("{}/stop", self.path), Some(&json!({})), &[], None).await
     }
 
-    /// A link a person can open for 10 minutes, to watch (`"view"`) or take control (`"control"`): `{url, mode, expires_at}`.
+    /// A page a person can open or embed for 10 minutes, to watch (`"view"`) or take control (`"control"`):
+    /// `{url, socket_url, token, mode, expires_at, viewport, restarted}`.
     pub async fn live_view(&self, mode: &str) -> Result<Value> {
-        self.t.request(Method::POST, &format!("{}/live_view", self.path), Some(&json!({ "mode": mode })), &[], None).await
+        self.live_view_with(mode, None).await
+    }
+
+    /// The same, setting the browser's window (`{width, height, mobile?, touch?, scale?}`); a new viewport restarts it.
+    pub async fn live_view_with(&self, mode: &str, viewport: Option<Value>) -> Result<Value> {
+        let mut body = json!({ "mode": mode });
+        if let Some(v) = viewport {
+            body["viewport"] = v;
+        }
+        self.t.request(Method::POST, &format!("{}/live_view", self.path), Some(&body), &[], None).await
     }
 
     /// One action, such as `act("click", json!({"text": "Sign in"}))`, answered as the browser gives it.
