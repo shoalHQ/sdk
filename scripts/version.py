@@ -33,8 +33,10 @@ PLACES = [
     ("java/README.md", rf"<version>({V})</version>", "{v}"),
     ("android/build.gradle.kts", rf'^version = "({V})"', "{v}"),
     ("android/src/main/kotlin/com/useshoal/android/ShoalComputer.kt", rf'"shoal-android/({V})"', "{v}"),
+    ("android/src/main/kotlin/com/useshoal/android/RunStream.kt", rf'"shoal-android/({V})"', "{v}"),
     ("android/README.md", rf'com\.useshoal:shoal-android:({V})', "{v}"),
     ("swift/Sources/Shoal/ShoalComputer.swift", rf'"shoal-swift/({V})"', "{v}"),
+    ("swift/Sources/Shoal/RunStream.swift", rf'"shoal-swift/({V})"', "{v}"),
     ("swift/README.md", rf'from: "({V})"', "{v}"),
 ]
 
