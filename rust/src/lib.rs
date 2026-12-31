@@ -175,7 +175,7 @@ impl Shoal {
         self.t.request(Method::GET, &format!("/blueprints/{}", seg(slug)), None, &[], None).await
     }
 
-    /// Creates or updates a blueprint. A changed init script queues a new image build.
+    /// Creates or updates a blueprint: `{ description?, tools?, internet?, mail_allow?, secret_names? }`.
     pub async fn put_blueprint(&self, slug: &str, spec: Value) -> Result<Value> {
         self.t.request(Method::PUT, &format!("/blueprints/{}", seg(slug)), Some(&spec), &[], None).await
     }
@@ -194,8 +194,6 @@ pub struct ComputerData {
     pub labels: Vec<String>,
     #[serde(default)]
     pub internet: bool,
-    #[serde(default)]
-    pub upgrade_available: bool,
     pub storage_bytes: Option<u64>,
     #[serde(default)]
     pub metadata: Value,
@@ -299,12 +297,6 @@ impl Computer {
     /// Changes internet, labels, mail_allow or metadata.
     pub async fn update(&mut self, changes: Value) -> Result<()> {
         self.data = self.t.request(Method::PATCH, &self.path(), Some(&changes), &[], Some(true)).await?;
-        Ok(())
-    }
-
-    /// Moves a computer to its blueprint's newest image. Files and data stay.
-    pub async fn upgrade(&mut self) -> Result<()> {
-        self.data = self.t.request(Method::POST, &format!("{}/upgrade", self.path()), None, &[], None).await?;
         Ok(())
     }
 

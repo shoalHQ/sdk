@@ -47,7 +47,7 @@ async def test_validation(shoal: Shoal):
 
 
 async def test_blueprints_usage(shoal: Shoal):
-    bp = await shoal.blueprints.put("sdk-py-test", init_script="#!/bin/bash\necho hi\n", tools=["files", "data"])
+    bp = await shoal.blueprints.put("sdk-py-test", tools=["files", "data"])
     assert bp["tools"] == ["files", "data"]
     assert any(b["slug"] == "sdk-py-test" for b in await shoal.blueprints.list())
     u = await shoal.usage(by="day")

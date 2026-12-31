@@ -18,7 +18,7 @@ Give each of your AI agents its own computer. These are the official clients for
 
 Every server SDK (Python, TypeScript, Go, Ruby, Java, PHP, Rust) covers the same API:
 
-- **Computers**: get or create one per agent id, change it, upgrade it, delete it, and hand your agent its MCP server.
+- **Computers**: get or create one per agent id, change it, delete it, and hand your agent its MCP server.
 - **Secrets**: for one computer or the whole organization. Values go in and never come back.
 - **Shoal's agent**: turn it on with your model, give it MCP servers and skills, start runs, wait for the answer,
   follow each step, answer approvals and carry a conversation on.

@@ -41,7 +41,7 @@ test("computer lifecycle against a server", { skip: !key && "no SHOAL_TEST_API_K
   await pc.delete();
   await assert.rejects(shoal.getComputer(agent), NotFoundError);
   await assert.rejects(shoal.computer("bad id!"), InvalidRequestError);
-  const bp = await shoal.blueprints.put("sdk-ts-test", { init_script: "#!/bin/bash\necho hi\n", tools: ["files", "git"] });
+  const bp = await shoal.blueprints.put("sdk-ts-test", { tools: ["files", "git"] });
   assert.deepEqual(bp.tools, ["files", "git"]);
   const u = await shoal.usage({ by: "computer" });
   assert.ok(Array.isArray(u.computers));

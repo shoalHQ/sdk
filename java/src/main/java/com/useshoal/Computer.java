@@ -20,7 +20,6 @@ public final class Computer {
     public String blueprint() { return d.str("blueprint"); }
     public List<String> labels() { return d.list("labels"); }
     public boolean internet() { return d.bool("internet"); }
-    public boolean upgradeAvailable() { return d.bool("upgrade_available"); }
     public Long storageBytes() { return d.num("storage_bytes"); }
     public Map<String, Object> metadata() { return d.map("metadata"); }
     public String mcpUrl() { return d.str("mcp_url"); }
@@ -71,12 +70,6 @@ public final class Computer {
     /** Changes settings: internet, labels, mail_allow, metadata. */
     public Computer update(Map<String, Object> changes) {
         d = new Data(t.request("PATCH", path(), changes, null, true));
-        return this;
-    }
-
-    /** Moves a computer to its blueprint's newest image. Files and data stay. */
-    public Computer upgrade() {
-        d = new Data(t.request("POST", path() + "/upgrade", null, null, null));
         return this;
     }
 

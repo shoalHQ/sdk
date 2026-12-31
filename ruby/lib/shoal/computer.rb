@@ -90,7 +90,7 @@ module Shoal
   end
 
   class Computer
-    FIELDS = %w[id agent_id status last_active_at blueprint image_version upgrade_available labels internet
+    FIELDS = %w[id agent_id status last_active_at blueprint labels internet
                 mail_allow storage_bytes metadata mcp_url mcp_key rap_url callback_url addresses
                 created_at last_run_at].freeze
     attr_reader(*FIELDS)
@@ -147,11 +147,6 @@ module Shoal
       load(@t.request("PATCH", path, body: body, retry_safe: true))
     end
 
-    # Move a computer to its blueprint's newest image. Files and data stay.
-    def upgrade
-      load(@t.request("POST", "#{path}/upgrade"))
-    end
-
     # Delete the computer and everything on it. The agent id can be used again afterwards.
     def delete
       @t.request("DELETE", path)
@@ -195,10 +190,10 @@ module Shoal
       @t.request("GET", "/blueprints/#{Shoal.seg(slug)}")
     end
 
-    # Create or update a blueprint. A changed init script queues a new image build.
-    def put(slug, init_script: nil, description: nil, tools: nil, internet: nil, secret_names: nil, note: nil)
-      body = Shoal.compact(init_script: init_script, description: description, tools: tools,
-                           internet: internet, secret_names: secret_names, note: note)
+    # Create or update a blueprint: its tools, internet, who may mail it and which secrets it may use.
+    def put(slug, description: nil, tools: nil, internet: nil, mail_allow: nil, secret_names: nil)
+      body = Shoal.compact(description: description, tools: tools, internet: internet,
+                           mail_allow: mail_allow, secret_names: secret_names)
       @t.request("PUT", "/blueprints/#{Shoal.seg(slug)}", body: body)
     end
   end

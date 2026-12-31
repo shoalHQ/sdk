@@ -8,25 +8,23 @@ import (
 
 // Computer is one agent's computer. Get it with Client.Computer.
 type Computer struct {
-	ID               string            `json:"id"`
-	AgentID          string            `json:"agent_id"`
-	Status           string            `json:"status"` // "working" when a tool ran in the last two minutes, else "idle"
-	LastActiveAt     *string           `json:"last_active_at"`
-	Blueprint        string            `json:"blueprint"`
-	ImageVersion     *int              `json:"image_version"`
-	UpgradeAvailable bool              `json:"upgrade_available"`
-	Labels           []string          `json:"labels"`
-	Internet         bool              `json:"internet"`
-	MailAllow        []string          `json:"mail_allow"`
-	StorageBytes     int64             `json:"storage_bytes"`
-	Metadata         map[string]any    `json:"metadata"`
-	MCPURL           *string           `json:"mcp_url"`
-	MCPKey           *string           `json:"mcp_key"` // opens this computer's MCP server and no other
-	RAPURL           *string           `json:"rap_url"`
-	CallbackURL      *string           `json:"callback_url"`
-	Addresses        map[string]string `json:"addresses,omitempty"`
-	CreatedAt        *string           `json:"created_at"`
-	LastRunAt        *string           `json:"last_run_at"`
+	ID           string            `json:"id"`
+	AgentID      string            `json:"agent_id"`
+	Status       string            `json:"status"` // "working" when a tool ran in the last two minutes, else "idle"
+	LastActiveAt *string           `json:"last_active_at"`
+	Blueprint    string            `json:"blueprint"`
+	Labels       []string          `json:"labels"`
+	Internet     bool              `json:"internet"`
+	MailAllow    []string          `json:"mail_allow"`
+	StorageBytes int64             `json:"storage_bytes"`
+	Metadata     map[string]any    `json:"metadata"`
+	MCPURL       *string           `json:"mcp_url"`
+	MCPKey       *string           `json:"mcp_key"` // opens this computer's MCP server and no other
+	RAPURL       *string           `json:"rap_url"`
+	CallbackURL  *string           `json:"callback_url"`
+	Addresses    map[string]string `json:"addresses,omitempty"`
+	CreatedAt    *string           `json:"created_at"`
+	LastRunAt    *string           `json:"last_run_at"`
 
 	c *Client
 }
@@ -174,11 +172,6 @@ func (pc *Computer) Update(ctx context.Context, ch ComputerChanges) error {
 	return pc.c.do(ctx, request{method: "PATCH", path: pc.path(), body: ch, retry: yes()}, pc)
 }
 
-// Upgrade moves a computer to its blueprint's newest image. Files and data stay.
-func (pc *Computer) Upgrade(ctx context.Context) error {
-	return pc.c.do(ctx, request{method: "POST", path: pc.path() + "/upgrade"}, pc)
-}
-
 // Delete deletes the computer and everything on it. The agent id can be used again afterwards.
 func (pc *Computer) Delete(ctx context.Context) error {
 	return pc.c.do(ctx, request{method: "DELETE", path: pc.path()}, nil)
@@ -254,20 +247,19 @@ func (b *Blueprints) List(ctx context.Context) ([]Blueprint, error) {
 	return out.Data, b.c.do(ctx, request{method: "GET", path: "/blueprints"}, &out)
 }
 
-// Get returns one blueprint, with its init script and newest image build.
+// Get returns one blueprint.
 func (b *Blueprints) Get(ctx context.Context, slug string) (Blueprint, error) {
 	var out Blueprint
 	return out, b.c.do(ctx, request{method: "GET", path: "/blueprints/" + seg(slug)}, &out)
 }
 
-// BlueprintSpec creates or updates a blueprint. A changed init script queues a new image build.
+// BlueprintSpec creates or updates a blueprint: its tools, internet, who may mail it and which secrets it may use.
 type BlueprintSpec struct {
-	InitScript  string   `json:"init_script,omitempty"`
 	Description string   `json:"description,omitempty"`
 	Tools       []string `json:"tools,omitempty"`
 	Internet    *bool    `json:"internet,omitempty"`
+	MailAllow   []string `json:"mail_allow,omitempty"`
 	SecretNames []string `json:"secret_names,omitempty"`
-	Note        string   `json:"note,omitempty"`
 }
 
 // Put creates or updates a blueprint.

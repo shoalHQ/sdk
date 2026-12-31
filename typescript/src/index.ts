@@ -264,8 +264,6 @@ export type ComputerData = {
   status: "working" | "idle";
   last_active_at: string | null;
   blueprint: string;
-  image_version: number | null;
-  upgrade_available: boolean;
   labels: string[];
   internet: boolean;
   /** Who its mail may go to, besides people who wrote to it and your team. */
@@ -301,17 +299,9 @@ export type Blueprint = {
   description: string;
   tools: string[];
   internet: boolean;
+  /** Who its computers' mail may go to, besides people who wrote and your team. */
+  mail_allow: string[];
   secret_names: string[];
-  image: {
-    ready_version: number | null;
-    latest_build: {
-      version: number;
-      status: string;
-      note: string | null;
-      created_at: string | null;
-    } | null;
-  };
-  init_script?: string;
   created_at: string | null;
   updated_at: string | null;
 };
@@ -415,8 +405,6 @@ export class Computer implements ComputerData {
   status!: ComputerData["status"];
   last_active_at!: string | null;
   blueprint!: string;
-  image_version!: number | null;
-  upgrade_available!: boolean;
   labels!: string[];
   internet!: boolean;
   mail_allow!: string[];
@@ -478,12 +466,6 @@ export class Computer implements ComputerData {
         body: clean(changes),
         retry: true,
       }),
-    );
-  }
-  /** Move a computer to its blueprint's newest image. Files and data stay. */
-  async upgrade() {
-    return this.load(
-      await this.t.request<ComputerData>("POST", `${this.path}/upgrade`),
     );
   }
   /** Delete the computer and everything on it. The agent id can be used again afterwards. */
@@ -1053,16 +1035,15 @@ export class Blueprints {
   get(slug: string) {
     return this.t.request<Blueprint>("GET", `/blueprints/${seg(slug)}`);
   }
-  /** Create or update a blueprint. A changed init script queues a new image build. */
+  /** Create or update a blueprint: its tools, internet, who may mail it and which secrets it may use. */
   put(
     slug: string,
     fields: {
-      init_script?: string;
       description?: string;
       tools?: string[];
       internet?: boolean;
+      mail_allow?: string[];
       secret_names?: string[];
-      note?: string;
     },
   ) {
     return this.t.request<Blueprint>("PUT", `/blueprints/${seg(slug)}`, {

@@ -256,8 +256,6 @@ class Computer:
     status: str  # "working" when the agent used a tool in the last two minutes, else "idle"
     last_active_at: str | None
     blueprint: str
-    image_version: int | None
-    upgrade_available: bool
     labels: list[str]
     internet: bool
     mail_allow: list[str] | None  # who its mail may go to, besides people who wrote and the team
@@ -333,10 +331,6 @@ class Computer:
         body = _clean({"internet": internet, "metadata": metadata})
         return self._load(await self._t.request("PATCH", self._path, json=body, retry=True))
 
-    async def upgrade(self) -> "Computer":
-        """Move a computer to its blueprint's newest image. Files and data stay."""
-        return self._load(await self._t.request("POST", f"{self._path}/upgrade"))
-
     async def delete(self) -> None:
         """Delete the computer and everything on it. The agent id can be used again afterwards."""
         await self._t.request("DELETE", self._path)
@@ -363,22 +357,20 @@ class Blueprints:
         self,
         slug: str,
         *,
-        init_script: str | None = None,
         description: str | None = None,
         tools: list[str] | None = None,
         internet: bool | None = None,
+        mail_allow: list[str] | None = None,
         secret_names: list[str] | None = None,
-        note: str | None = None,
     ) -> dict[str, Any]:
-        """Create or update a blueprint. A changed init script queues a new image build."""
+        """Create or update a blueprint: its tools, internet, who may mail it and which secrets it may use."""
         body = _clean(
             {
-                "init_script": init_script,
                 "description": description,
                 "tools": tools,
                 "internet": internet,
+                "mail_allow": mail_allow,
                 "secret_names": secret_names,
-                "note": note,
             }
         )
         return await self._t.request("PUT", f"/blueprints/{quote(slug, safe='')}", json=body)

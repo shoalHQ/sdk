@@ -136,7 +136,7 @@ public final class Shoal {
         return new Data(t.request("GET", "/blueprints/" + Transport.enc(slug), null, null, null)).m;
     }
 
-    /** Creates or updates a blueprint. A changed init script queues a new image build. */
+    /** Creates or updates a blueprint: description, tools, internet, mail_allow and secret_names. */
     public Map<String, Object> putBlueprint(String slug, Map<String, Object> spec) {
         return new Data(t.request("PUT", "/blueprints/" + Transport.enc(slug), spec, null, null)).m;
     }

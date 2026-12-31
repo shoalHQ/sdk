@@ -13,7 +13,6 @@ namespace Shoal;
  * @property-read ?string $blueprint
  * @property-read array $labels
  * @property-read bool $internet
- * @property-read bool $upgrade_available
  * @property-read ?int $storage_bytes
  * @property-read array $metadata
  * @property-read ?string $mcp_url
@@ -102,13 +101,6 @@ class Computer
     public function update(array $changes): static
     {
         $this->data = $this->t->request('PATCH', $this->path(), $changes, retry: true);
-        return $this;
-    }
-
-    /** Moves a computer to its blueprint's newest image. Files and data stay. */
-    public function upgrade(): static
-    {
-        $this->data = $this->t->request('POST', $this->path() . '/upgrade');
         return $this;
     }
 

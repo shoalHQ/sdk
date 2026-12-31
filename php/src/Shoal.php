@@ -152,7 +152,7 @@ class Blueprints
         return $this->t->request('GET', '/blueprints/' . rawurlencode($slug));
     }
 
-    /** Creates or updates one. A changed init script queues a new image build. */
+    /** Creates or updates one: description, tools, internet, mail_allow and secret_names. */
     public function put(string $slug, array $spec): array
     {
         return $this->t->request('PUT', '/blueprints/' . rawurlencode($slug), $spec);
