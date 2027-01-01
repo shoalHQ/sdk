@@ -9,6 +9,14 @@ name: release
 on:
   push:
     tags: ["v*.*.*"]
+  # Publish VERSION again to one registry, from the default branch: for a registry that failed on the tag's run.
+  # It has to be this workflow, since the registries trust release.yml by name.
+  workflow_dispatch:
+    inputs:
+      only:
+        description: The one registry to publish to
+        type: choice
+        options: [npm, pypi, rubygems, crates, maven]
 
 permissions:
   contents: read
@@ -24,12 +32,14 @@ jobs:
         run: |
           python3 scripts/version.py check
           v="$(cat VERSION)"
-          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME doesn't match VERSION $v"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME doesn't match VERSION $v"; exit 1; }
+          fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
   pypi:
     needs: check
-    if: vars.PUBLISH_PYPI == 'true'
+    if: vars.PUBLISH_PYPI == 'true' && (github.event_name == 'push' || inputs.only == 'pypi')
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -45,7 +55,7 @@ jobs:
 
   npm:
     needs: check
-    if: vars.PUBLISH_NPM == 'true'
+    if: vars.PUBLISH_NPM == 'true' && (github.event_name == 'push' || inputs.only == 'npm')
     runs-on: ubuntu-latest
     environment: npm
     permissions:
@@ -67,7 +77,7 @@ jobs:
 
   rubygems:
     needs: check
-    if: vars.PUBLISH_RUBYGEMS == 'true'
+    if: vars.PUBLISH_RUBYGEMS == 'true' && (github.event_name == 'push' || inputs.only == 'rubygems')
     runs-on: ubuntu-latest
     environment: rubygems
     permissions:
@@ -84,7 +94,7 @@ jobs:
 
   crates:
     needs: check
-    if: vars.PUBLISH_CRATES == 'true'
+    if: vars.PUBLISH_CRATES == 'true' && (github.event_name == 'push' || inputs.only == 'crates')
     runs-on: ubuntu-latest
     environment: crates
     defaults: { run: { working-directory: rust } }
@@ -96,7 +106,7 @@ jobs:
 
   maven-java:
     needs: check
-    if: vars.PUBLISH_MAVEN == 'true'
+    if: vars.PUBLISH_MAVEN == 'true' && (github.event_name == 'push' || inputs.only == 'maven')
     runs-on: ubuntu-latest
     environment: maven
     defaults: { run: { working-directory: java } }
@@ -119,7 +129,7 @@ jobs:
 
   maven-android:
     needs: check
-    if: vars.PUBLISH_MAVEN == 'true'
+    if: vars.PUBLISH_MAVEN == 'true' && (github.event_name == 'push' || inputs.only == 'maven')
     runs-on: ubuntu-latest
     environment: maven
     defaults: { run: { working-directory: android } }
@@ -139,6 +149,7 @@ jobs:
   # Go reads this repository by tag; a module in a folder needs a tag with the folder's name in front.
   go:
     needs: check
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -151,6 +162,7 @@ jobs:
 
   github-release:
     needs: check
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
