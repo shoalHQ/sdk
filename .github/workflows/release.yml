@@ -49,21 +49,21 @@ jobs:
     runs-on: ubuntu-latest
     environment: npm
     permissions:
-      id-token: write # provenance: npm shows which commit and workflow built each version
+      id-token: write # trusted publishing: npm trusts this workflow, so no token is stored to expire; provenance comes with it
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, registry-url: "https://registry.npmjs.org" }
+        with: { node-version: 24, registry-url: "https://registry.npmjs.org" }
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@latest && npm --version
       - working-directory: typescript
-        run: npm ci && npm run build && npm publish --access public --provenance
-        env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
+        run: npm ci && npm run build && npm publish --access public
       # npm installs the SDK as a peer from the registry, which can take a minute to show the version just published.
       - working-directory: react-native
         run: |
           for i in $(seq 1 20); do npm view "@useshoal/sdk@$(cat ../VERSION)" version >/dev/null 2>&1 && break; sleep 15; done
           # npm install, not ci: the lockfile leaves out the peer SDK, whose version moves each release.
-          npm install --no-audit --no-fund && npm run build && npm publish --access public --provenance
-        env: { NODE_AUTH_TOKEN: "${{ secrets.NPM_TOKEN }}" }
+          npm install --no-audit --no-fund && npm run build && npm publish --access public
 
   rubygems:
     needs: check
